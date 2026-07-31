@@ -18,7 +18,7 @@ CREATE TABLE problems (
 
 CREATE TABLE problem_quality_scores (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    problem_id UUID NOT NULL REFERENCES problems(id),
+    problem_id UUID NOT NULL REFERENCES problems(id) ON DELETE CASCADE,
     dimension TEXT NOT NULL,
     score NUMERIC NOT NULL,
     computed_at TIMESTAMPTZ NOT NULL DEFAULT now()

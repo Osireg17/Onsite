@@ -1,2 +1,2 @@
-DROP TABLE problem_quality_scores;
-DROP TABLE problems;
+DROP TABLE IF EXISTS problem_quality_scores;
+DROP TABLE IF EXISTS problems;

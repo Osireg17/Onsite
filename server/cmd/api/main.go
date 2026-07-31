@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -18,6 +19,11 @@ func main() {
 		_, _ = w.Write([]byte("ok"))
 	})
 
-	log.Println("api listening on :3000")
-	log.Fatal(http.ListenAndServe(":3000", r))
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+
+	log.Printf("api listening on :%s", port)
+	log.Fatal(http.ListenAndServe(":"+port, r))
 }

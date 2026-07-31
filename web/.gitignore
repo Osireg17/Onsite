@@ -16,6 +16,9 @@ dist-ssr
 cypress/videos
 cypress/screenshots
 
+# Yarn
+.yarn/install-state.gz
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

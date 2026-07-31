@@ -43,7 +43,9 @@ jobs:
           cache: yarn
           cache-dependency-path: web/yarn.lock
 
-      - run: yarn install --frozen-lockfile
+      - run: corepack enable
+
+      - run: yarn install --immutable
 
       - run: yarn lint
 

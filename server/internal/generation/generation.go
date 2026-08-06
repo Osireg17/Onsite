@@ -6,10 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 
 	"github.com/zendev-sh/goai"
 	"github.com/zendev-sh/goai/provider"
+	"go.uber.org/zap"
 )
 
 // maxRepairAttempts bounds how many times we feed a malformed response back
@@ -54,7 +54,11 @@ func GenerateStructured[T any](ctx context.Context, model provider.LanguageModel
 		}
 
 		lastErr = err
-		log.Printf("generation: attempt %d/%d failed to decode structured output: %v", attempt, maxRepairAttempts, err)
+		zap.L().Warn("generation: failed to decode structured output",
+			zap.Int("attempt", attempt),
+			zap.Int("max_attempts", maxRepairAttempts),
+			zap.Error(err),
+		)
 		currentPrompt = repairPrompt(prompt, err)
 	}
 

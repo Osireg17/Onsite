@@ -2,10 +2,11 @@ package main
 
 import (
 	"context"
-	"log"
 
 	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/zendev-sh/goai/provider/openai"
+	"go.uber.org/zap"
 )
 
 // smokeTestResult is a trivial placeholder schema used to prove the
@@ -17,7 +18,13 @@ type smokeTestResult struct {
 }
 
 func main() {
-	log.Println("generator starting")
+	logger, err := logging.Init()
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = logger.Sync() }()
+
+	zap.L().Info("generator starting")
 
 	model := openai.Chat("gpt-5.6-luna")
 
@@ -27,8 +34,11 @@ func main() {
 		"Summarise what a codebase-orientation coding interview is in one sentence, and give a confidence score between 0 and 1 for how accurate your summary is.",
 	)
 	if err != nil {
-		log.Fatalf("generation smoke test failed: %v", err)
+		zap.L().Fatal("generation smoke test failed", zap.Error(err))
 	}
 
-	log.Printf("generation smoke test ok: summary=%q confidence=%.2f", result.Summary, result.Confidence)
+	zap.L().Info("generation smoke test ok",
+		zap.String("summary", result.Summary),
+		zap.Float64("confidence", result.Confidence),
+	)
 }

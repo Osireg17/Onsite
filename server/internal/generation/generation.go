@@ -21,6 +21,11 @@ const maxRepairAttempts = 3
 // T. If the model's response fails to parse against T's schema, the error
 // is fed back to the model so it can correct itself, up to
 // maxRepairAttempts total attempts.
+//
+// Only decode/schema failures are retried. A cancelled or expired ctx, an
+// invalid API key, and any other provider APIError (rate limits, 5xx —
+// already retried internally by GoAI's own WithMaxRetries) all return
+// immediately, since a repair prompt cannot fix any of them.
 func GenerateStructured[T any](ctx context.Context, model provider.LanguageModel, prompt string) (T, error) {
 	currentPrompt := prompt
 	var lastErr error
@@ -31,10 +36,21 @@ func GenerateStructured[T any](ctx context.Context, model provider.LanguageModel
 			return result.Object, nil
 		}
 
-		var apiErr *goai.APIError
-		if errors.As(err, &apiErr) && apiErr.StatusCode == 401 {
-			var zero T
-			return zero, fmt.Errorf("openai: invalid or missing API key: %w", err)
+		var zero T
+
+		if ctx.Err() != nil {
+			return zero, fmt.Errorf("generation: context ended before completion: %w", ctx.Err())
+		}
+
+		if apiErr, ok := errors.AsType[*goai.APIError](err); ok {
+			if apiErr.StatusCode == 401 {
+				return zero, fmt.Errorf("openai: invalid or missing API key: %w", err)
+			}
+			// Any other APIError (429/5xx/etc.) has already been retried by
+			// GoAI's own WithMaxRetries. Retrying it again here would just
+			// hammer the provider a second time for something a repair
+			// prompt can't fix — the model never got to respond.
+			return zero, fmt.Errorf("generation: provider request failed: %w", err)
 		}
 
 		lastErr = err

@@ -15,11 +15,12 @@ type testResult struct {
 }
 
 // fakeModel returns Text from responses in order, one per call. Extra calls
-// beyond len(responses) reuse the last response. If authErr is set, every
-// call returns it instead of a response, simulating a rejected API key.
+// beyond len(responses) reuse the last response. If apiErr is set, every
+// call returns it instead of a response, simulating a rejected API key or
+// other provider-level failure (e.g. rate limit).
 type fakeModel struct {
 	responses []string
-	authErr   *goai.APIError
+	apiErr    *goai.APIError
 	prompts   []string
 }
 
@@ -28,8 +29,8 @@ func (f *fakeModel) ModelID() string { return "fake-model" }
 func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams) (*provider.GenerateResult, error) {
 	f.prompts = append(f.prompts, lastUserMessageText(params))
 
-	if f.authErr != nil {
-		return nil, f.authErr
+	if f.apiErr != nil {
+		return nil, f.apiErr
 	}
 
 	idx := len(f.prompts) - 1
@@ -118,7 +119,7 @@ func TestGenerateStructured_GivesUpAfterMaxAttempts(t *testing.T) {
 
 func TestGenerateStructured_FailsFastOnInvalidAPIKey(t *testing.T) {
 	model := &fakeModel{
-		authErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},
+		apiErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},
 	}
 
 	_, err := GenerateStructured[testResult](context.Background(), model, "summarize this")
@@ -130,5 +131,40 @@ func TestGenerateStructured_FailsFastOnInvalidAPIKey(t *testing.T) {
 	}
 	if len(model.prompts) != 1 {
 		t.Fatalf("expected exactly 1 call (no retries on auth failure), got %d", len(model.prompts))
+	}
+}
+
+func TestGenerateStructured_FailsFastOnNon401APIError(t *testing.T) {
+	model := &fakeModel{
+		apiErr: &goai.APIError{Message: "rate limited", StatusCode: 429, IsRetryable: true},
+	}
+
+	_, err := GenerateStructured[testResult](context.Background(), model, "summarize this")
+	if err == nil {
+		t.Fatal("expected an error for a non-401 APIError, got nil")
+	}
+	if !strings.Contains(err.Error(), "provider request failed") {
+		t.Fatalf("expected provider request failed error message, got %q", err.Error())
+	}
+	if len(model.prompts) != 1 {
+		t.Fatalf("expected exactly 1 call — GoAI already retries transient APIErrors internally, our loop must not retry them again, got %d calls", len(model.prompts))
+	}
+}
+
+func TestGenerateStructured_ReturnsImmediatelyOnCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	model := &fakeModel{responses: []string{`not json, and never will be`}}
+
+	_, err := GenerateStructured[testResult](ctx, model, "summarize this")
+	if err == nil {
+		t.Fatal("expected an error for a cancelled context, got nil")
+	}
+	if !strings.Contains(err.Error(), "context ended before completion") {
+		t.Fatalf("expected context-ended error message, got %q", err.Error())
+	}
+	if len(model.prompts) != 1 {
+		t.Fatalf("expected exactly 1 call — a cancelled context must not be retried, got %d calls", len(model.prompts))
 	}
 }

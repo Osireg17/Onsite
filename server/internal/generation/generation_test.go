@@ -135,8 +135,11 @@ func TestGenerateStructured_FailsFastOnInvalidAPIKey(t *testing.T) {
 }
 
 func TestGenerateStructured_FailsFastOnNon401APIError(t *testing.T) {
+	// IsRetryable: false so GoAI's own internal WithMaxRetries (default 2,
+	// separate from our repair loop) doesn't also retry this and inflate
+	// the call count we're asserting on below.
 	model := &fakeModel{
-		apiErr: &goai.APIError{Message: "rate limited", StatusCode: 429, IsRetryable: true},
+		apiErr: &goai.APIError{Message: "bad request", StatusCode: 400, IsRetryable: false},
 	}
 
 	_, err := GenerateStructured[testResult](context.Background(), model, "summarize this")
@@ -147,7 +150,7 @@ func TestGenerateStructured_FailsFastOnNon401APIError(t *testing.T) {
 		t.Fatalf("expected provider request failed error message, got %q", err.Error())
 	}
 	if len(model.prompts) != 1 {
-		t.Fatalf("expected exactly 1 call — GoAI already retries transient APIErrors internally, our loop must not retry them again, got %d calls", len(model.prompts))
+		t.Fatalf("expected exactly 1 call — our repair loop must not retry an APIError a second time on top of GoAI's own internal retries, got %d calls", len(model.prompts))
 	}
 }
 

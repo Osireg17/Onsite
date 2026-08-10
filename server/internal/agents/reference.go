@@ -1,0 +1,157 @@
+// Package agents implements the generation pipeline's agent stages —
+// reference implementation, and (later) transform and test-suite agents —
+// on top of the generation package's structured-output LLM wrapper.
+package agents
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+
+	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/osiobomighie/onsite/server/internal/logging"
+	"github.com/osiobomighie/onsite/server/internal/problems"
+	"github.com/zendev-sh/goai"
+	"github.com/zendev-sh/goai/observability/langfuse"
+	"github.com/zendev-sh/goai/provider"
+	"go.uber.org/zap"
+)
+
+// referenceAgentTraceName identifies this agent's traces in Langfuse,
+// separate from other pipeline stages (transform, test-suite) that will
+// share generation.GenerateStructured but trace under their own name.
+const referenceAgentTraceName = "reference-implementation-agent"
+
+// referenceAgentSystemPrompt is the stable role/output-format contract sent
+// on every call, kept separate from the per-call task in buildPrompt so it
+// stays identical across seeds — a prerequisite for provider-side prompt
+// caching once we route through providers that support it. Kept in its own
+// markdown file so prompt wording can be iterated on without touching Go
+// code.
+//
+//go:embed prompts/reference.md
+var referenceAgentSystemPrompt string
+
+// maxShapeRetries bounds how many times we feed a structurally invalid (but
+// schema-valid) response back to the model before giving up. This is
+// separate from GenerateStructured's own decode-retry loop: that loop
+// handles malformed JSON, this one handles well-formed JSON that doesn't
+// satisfy this agent's own shape rules (see validateShape).
+const maxShapeRetries = 3
+
+// referenceOutput is the schema GenerateStructured decodes the model's
+// response into.
+type referenceOutput struct {
+	Files []problems.ProblemFile `json:"files"`
+}
+
+// GenerateReference produces a correct multi-file Python reference
+// implementation plus a markdown spec for the given seed. The model's code
+// is trusted as-is — this stage does not verify correctness by execution,
+// that happens later in the QA harness. Duplicate avoidance and
+// non-Python languages are not yet supported; seed carries no such input.
+//
+// Preconditions:
+// - model must be a language model reachable via GenerateStructured.
+//
+// Constraints:
+//   - Returned files always include at least one problems.RoleSource file
+//     and exactly one problems.RoleSpec file, with no duplicate paths.
+//
+// Side effects:
+// - None. Files are returned in memory only; nothing is persisted.
+//
+// Signals:
+//   - Model never produces a valid shape within maxShapeRetries attempts →
+//     error.
+//   - Any error from generation.GenerateStructured (decode exhaustion,
+//     invalid API key, provider error, cancelled context) is returned as-is.
+func GenerateReference(ctx context.Context, model provider.LanguageModel, seed generation.SeedParams) ([]problems.ProblemFile, error) {
+	basePrompt := buildPrompt(seed)
+	currentPrompt := basePrompt
+	tracing := langfuse.WithTracing(
+		langfuse.TraceName(referenceAgentTraceName),
+		langfuse.Metadata(map[string]any{
+			"domain":     string(seed.Domain),
+			"task_types": string(seed.TaskTypes),
+			"difficulty": string(seed.Difficulty),
+		}),
+		langfuse.Environment(logging.Environment()),
+		langfuse.OnFlushError(func(err error) {
+			zap.L().Error("langfuse: flush error", zap.Error(err))
+		}),
+	)
+
+	system := goai.WithSystem(referenceAgentSystemPrompt)
+
+	for attempt := 1; attempt <= maxShapeRetries; attempt++ {
+		result, err := generation.GenerateStructured[referenceOutput](ctx, model, currentPrompt, system, tracing)
+		if err != nil {
+			return nil, err
+		}
+
+		if shapeErr := validateShape(result.Files); shapeErr != nil {
+			currentPrompt = repairPrompt(basePrompt, shapeErr)
+			continue
+		}
+
+		return result.Files, nil
+	}
+
+	return nil, fmt.Errorf("agents: gave up producing a valid reference implementation after %d attempts", maxShapeRetries)
+}
+
+// buildPrompt describes the seed-specific task: domain, task-type
+// combination, and difficulty. Output-format rules and the agent's role
+// live in referenceAgentSystemPrompt instead, since they're identical on
+// every call. V1 is Python-only, so the language is hardcoded rather than
+// taken from seed.
+func buildPrompt(seed generation.SeedParams) string {
+	return fmt.Sprintf(
+		"Generate a Python reference implementation for a %s-domain coding problem exercising %s, "+
+			"at %s difficulty.",
+		seed.Domain, seed.TaskTypes, seed.Difficulty,
+	)
+}
+
+// validateShape checks structural rules that a schema-valid response can
+// still violate: at least one source file, exactly one spec file, and no
+// duplicate paths.
+func validateShape(files []problems.ProblemFile) error {
+	seenPaths := make(map[string]bool, len(files))
+	sourceCount := 0
+	specCount := 0
+
+	for _, f := range files {
+		if seenPaths[f.Path] {
+			return fmt.Errorf("duplicate file path %q", f.Path)
+		}
+		seenPaths[f.Path] = true
+
+		switch f.Role {
+		case problems.RoleSource:
+			sourceCount++
+		case problems.RoleSpec:
+			specCount++
+		}
+	}
+
+	if sourceCount == 0 {
+		return fmt.Errorf("expected at least one file with role %q, got none", problems.RoleSource)
+	}
+	if specCount != 1 {
+		return fmt.Errorf("expected exactly one file with role %q, got %d", problems.RoleSpec, specCount)
+	}
+
+	return nil
+}
+
+// repairPrompt asks the model to correct a response that decoded
+// successfully but failed this agent's shape rules.
+func repairPrompt(originalPrompt string, shapeErr error) string {
+	return fmt.Sprintf(
+		"%s\n\nYour previous response did not satisfy the required shape: %s\n"+
+			"Respond again with a file list that satisfies all the rules above.",
+		originalPrompt, shapeErr.Error(),
+	)
+}

@@ -20,7 +20,7 @@ func Init() (*zap.Logger, error) {
 	var logger *zap.Logger
 	var err error
 
-	if os.Getenv("APP_ENV") == "production" {
+	if Environment() == "production" {
 		logger, err = zap.NewProduction()
 	} else {
 		logger, err = zap.NewDevelopment()
@@ -31,4 +31,16 @@ func Init() (*zap.Logger, error) {
 
 	zap.ReplaceGlobals(logger)
 	return logger, nil
+}
+
+// Environment returns APP_ENV, defaulting to "development" when unset. This
+// is the single source of truth other packages (e.g. Langfuse tracing) read
+// to distinguish deployment stages, so it stays consistent with Init's own
+// dev/production split.
+func Environment() string {
+	env := os.Getenv("APP_ENV")
+	if env == "" {
+		return "development"
+	}
+	return env
 }

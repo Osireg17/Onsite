@@ -1,0 +1,265 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/osiobomighie/onsite/server/internal/problems"
+	"github.com/zendev-sh/goai"
+	"github.com/zendev-sh/goai/provider"
+)
+
+// fakeModel returns Text from responses in order, one per call. Extra calls
+// beyond len(responses) reuse the last response. If apiErr is set, every
+// call returns it instead of a response.
+type fakeModel struct {
+	responses []string
+	apiErr    *goai.APIError
+	prompts   []string
+}
+
+func (f *fakeModel) ModelID() string { return "fake-model" }
+
+func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams) (*provider.GenerateResult, error) {
+	f.prompts = append(f.prompts, lastUserMessageText(params))
+
+	if f.apiErr != nil {
+		return nil, f.apiErr
+	}
+
+	idx := len(f.prompts) - 1
+	if idx >= len(f.responses) {
+		idx = len(f.responses) - 1
+	}
+	return &provider.GenerateResult{
+		Text:         f.responses[idx],
+		FinishReason: provider.FinishStop,
+	}, nil
+}
+
+func (f *fakeModel) DoStream(_ context.Context, _ provider.GenerateParams) (*provider.StreamResult, error) {
+	return nil, errors.New("streaming not supported by fakeModel")
+}
+
+// lastUserMessageText returns the text of the last message with
+// provider.RoleUser, rather than assuming the array's last element is the
+// user prompt — GenerateObject may append other roles depending on
+// provider/options.
+func lastUserMessageText(params provider.GenerateParams) string {
+	for _, msg := range slices.Backward(params.Messages) {
+		if msg.Role != provider.RoleUser {
+			continue
+		}
+		var sb strings.Builder
+		for _, part := range msg.Content {
+			if part.Type == provider.PartText {
+				sb.WriteString(part.Text)
+			}
+		}
+		return sb.String()
+	}
+	return ""
+}
+
+var testSeed = generation.SeedParams{
+	Domain:     generation.DomainFintech,
+	TaskTypes:  generation.TaskBugFix,
+	Difficulty: generation.DifficultyEasy,
+}
+
+const validReferenceJSON = `{"files":[
+	{"path":"main.py","content":"def add(a, b):\n    return a + b\n","role":"source"},
+	{"path":"README.md","content":"# Spec\n","role":"spec"}
+]}`
+
+func TestGenerateReference_SucceedsFirstTry(t *testing.T) {
+	model := &fakeModel{responses: []string{validReferenceJSON}}
+
+	files, err := GenerateReference(context.Background(), model, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(files))
+	}
+	if len(model.prompts) != 1 {
+		t.Fatalf("expected exactly 1 call, got %d", len(model.prompts))
+	}
+}
+
+func TestGenerateReference_RetriesOnMissingSourceFile(t *testing.T) {
+	noSourceJSON := `{"files":[{"path":"README.md","content":"# Spec\n","role":"spec"}]}`
+
+	model := &fakeModel{responses: []string{noSourceJSON, validReferenceJSON}}
+
+	files, err := GenerateReference(context.Background(), model, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error after shape-repair retry, got %v", err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(files))
+	}
+	if len(model.prompts) != 2 {
+		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	}
+	if !strings.Contains(model.prompts[1], "did not satisfy the required shape") {
+		t.Fatalf("expected retry prompt to include shape-repair instructions, got %q", model.prompts[1])
+	}
+}
+
+func TestGenerateReference_RetriesOnMissingSpecFile(t *testing.T) {
+	noSpecJSON := `{"files":[{"path":"main.py","content":"pass\n","role":"source"}]}`
+
+	model := &fakeModel{responses: []string{noSpecJSON, validReferenceJSON}}
+
+	_, err := GenerateReference(context.Background(), model, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error after shape-repair retry, got %v", err)
+	}
+	if len(model.prompts) != 2 {
+		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	}
+}
+
+func TestGenerateReference_RetriesOnDuplicatePaths(t *testing.T) {
+	duplicatePathJSON := `{"files":[
+		{"path":"main.py","content":"pass\n","role":"source"},
+		{"path":"main.py","content":"pass\n","role":"spec"}
+	]}`
+
+	model := &fakeModel{responses: []string{duplicatePathJSON, validReferenceJSON}}
+
+	_, err := GenerateReference(context.Background(), model, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error after shape-repair retry, got %v", err)
+	}
+	if len(model.prompts) != 2 {
+		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	}
+}
+
+func TestGenerateReference_RepairPromptDoesNotCompoundAcrossRetries(t *testing.T) {
+	noSourceJSON := `{"files":[{"path":"README.md","content":"# Spec\n","role":"spec"}]}`
+	noSpecJSON := `{"files":[{"path":"main.py","content":"pass\n","role":"source"}]}`
+
+	model := &fakeModel{responses: []string{noSourceJSON, noSpecJSON, validReferenceJSON}}
+
+	_, err := GenerateReference(context.Background(), model, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error after two shape-repair retries, got %v", err)
+	}
+	if len(model.prompts) != 3 {
+		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
+	}
+
+	thirdPrompt := model.prompts[2]
+	if !strings.Contains(thirdPrompt, "did not satisfy the required shape") {
+		t.Fatalf("expected the third call's prompt to include repair instructions, got %q", thirdPrompt)
+	}
+	if strings.Count(thirdPrompt, "did not satisfy the required shape") != 1 {
+		t.Fatalf("expected repair instructions to appear exactly once (not nested from prior attempts), got %q", thirdPrompt)
+	}
+	if !strings.Contains(thirdPrompt, string(problems.RoleSpec)) {
+		t.Fatalf("expected the third call's prompt to reflect the second attempt's error (missing %q), got %q", problems.RoleSpec, thirdPrompt)
+	}
+}
+
+func TestGenerateReference_GivesUpAfterMaxShapeRetries(t *testing.T) {
+	noSourceJSON := `{"files":[{"path":"README.md","content":"# Spec\n","role":"spec"}]}`
+
+	model := &fakeModel{responses: []string{noSourceJSON}}
+
+	_, err := GenerateReference(context.Background(), model, testSeed)
+	if err == nil {
+		t.Fatal("expected an error after exhausting shape retries, got nil")
+	}
+	if !strings.Contains(err.Error(), "gave up producing a valid reference implementation after 3 attempts") {
+		t.Fatalf("expected exhaustion error message, got %q", err.Error())
+	}
+	if len(model.prompts) != maxShapeRetries {
+		t.Fatalf("expected exactly %d calls, got %d", maxShapeRetries, len(model.prompts))
+	}
+}
+
+func TestGenerateReference_PropagatesGenerateStructuredErrorImmediately(t *testing.T) {
+	model := &fakeModel{
+		apiErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},
+	}
+
+	_, err := GenerateReference(context.Background(), model, testSeed)
+	if err == nil {
+		t.Fatal("expected an error for invalid API key, got nil")
+	}
+	if !strings.Contains(err.Error(), "invalid or missing API key") {
+		t.Fatalf("expected the underlying GenerateStructured error to propagate, got %q", err.Error())
+	}
+	if len(model.prompts) != 1 {
+		t.Fatalf("expected exactly 1 call — a provider error must not trigger shape retries, got %d", len(model.prompts))
+	}
+}
+
+func TestValidateShape(t *testing.T) {
+	tests := []struct {
+		name    string
+		files   []problems.ProblemFile
+		wantErr bool
+	}{
+		{
+			name: "valid shape",
+			files: []problems.ProblemFile{
+				{Path: "main.py", Content: "pass", Role: problems.RoleSource},
+				{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
+			},
+			wantErr: false,
+		},
+		{
+			name:    "no files",
+			files:   nil,
+			wantErr: true,
+		},
+		{
+			name: "no source file",
+			files: []problems.ProblemFile{
+				{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
+			},
+			wantErr: true,
+		},
+		{
+			name: "no spec file",
+			files: []problems.ProblemFile{
+				{Path: "main.py", Content: "pass", Role: problems.RoleSource},
+			},
+			wantErr: true,
+		},
+		{
+			name: "two spec files",
+			files: []problems.ProblemFile{
+				{Path: "main.py", Content: "pass", Role: problems.RoleSource},
+				{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
+				{Path: "SPEC.md", Content: "# Spec 2", Role: problems.RoleSpec},
+			},
+			wantErr: true,
+		},
+		{
+			name: "duplicate paths",
+			files: []problems.ProblemFile{
+				{Path: "main.py", Content: "pass", Role: problems.RoleSource},
+				{Path: "main.py", Content: "# Spec", Role: problems.RoleSpec},
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateShape(tt.files)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateShape() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}

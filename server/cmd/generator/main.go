@@ -3,19 +3,12 @@ package main
 import (
 	"context"
 
+	"github.com/osiobomighie/onsite/server/internal/agents"
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/zendev-sh/goai/provider/openai"
 	"go.uber.org/zap"
 )
-
-// smokeTestResult is a trivial placeholder schema used to prove the
-// GoAI call path works end-to-end. It has no relation to any real
-// pipeline stage's output shape.
-type smokeTestResult struct {
-	Summary    string  `json:"summary"`
-	Confidence float64 `json:"confidence"`
-}
 
 func main() {
 	logger, err := logging.Init()
@@ -27,18 +20,24 @@ func main() {
 	zap.L().Info("generator starting")
 
 	model := openai.Chat("gpt-5.6-luna")
+	seed := generation.Sample()
 
-	result, err := generation.GenerateStructured[smokeTestResult](
-		context.Background(),
-		model,
-		"Summarise what a codebase-orientation coding interview is in one sentence, and give a confidence score between 0 and 1 for how accurate your summary is.",
+	zap.L().Info("sampled seed",
+		zap.String("domain", string(seed.Domain)),
+		zap.String("task_types", string(seed.TaskTypes)),
+		zap.String("difficulty", string(seed.Difficulty)),
 	)
+
+	files, err := agents.GenerateReference(context.Background(), model, seed)
 	if err != nil {
-		zap.L().Fatal("generation smoke test failed", zap.Error(err))
+		zap.L().Fatal("reference implementation generation failed", zap.Error(err))
 	}
 
-	zap.L().Info("generation smoke test ok",
-		zap.String("summary", result.Summary),
-		zap.Float64("confidence", result.Confidence),
-	)
+	for _, f := range files {
+		zap.L().Info("generated file",
+			zap.String("path", f.Path),
+			zap.String("role", string(f.Role)),
+			zap.Int("content_length", len(f.Content)),
+		)
+	}
 }

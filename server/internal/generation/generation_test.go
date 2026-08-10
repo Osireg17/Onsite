@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,18 +48,24 @@ func (f *fakeModel) DoStream(_ context.Context, _ provider.GenerateParams) (*pro
 	return nil, errors.New("streaming not supported by fakeModel")
 }
 
+// lastUserMessageText returns the text of the last message with
+// provider.RoleUser, rather than assuming the array's last element is the
+// user prompt — GenerateObject may append other roles depending on
+// provider/options.
 func lastUserMessageText(params provider.GenerateParams) string {
-	if len(params.Messages) == 0 {
-		return ""
-	}
-	msg := params.Messages[len(params.Messages)-1]
-	var sb strings.Builder
-	for _, part := range msg.Content {
-		if part.Type == provider.PartText {
-			sb.WriteString(part.Text)
+	for _, msg := range slices.Backward(params.Messages) {
+		if msg.Role != provider.RoleUser {
+			continue
 		}
+		var sb strings.Builder
+		for _, part := range msg.Content {
+			if part.Type == provider.PartText {
+				sb.WriteString(part.Text)
+			}
+		}
+		return sb.String()
 	}
-	return sb.String()
+	return ""
 }
 
 func TestGenerateStructured_SucceedsFirstTry(t *testing.T) {

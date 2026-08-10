@@ -26,12 +26,17 @@ const maxRepairAttempts = 3
 // invalid API key, and any other provider APIError (rate limits, 5xx —
 // already retried internally by GoAI's own WithMaxRetries) all return
 // immediately, since a repair prompt cannot fix any of them.
-func GenerateStructured[T any](ctx context.Context, model provider.LanguageModel, prompt string) (T, error) {
+//
+// opts are passed through to every underlying goai.GenerateObject call
+// unchanged (e.g. langfuse.WithTracing(...)) — callers own naming their own
+// tracing/observability options; this function does not set any itself.
+func GenerateStructured[T any](ctx context.Context, model provider.LanguageModel, prompt string, opts ...goai.Option) (T, error) {
 	currentPrompt := prompt
 	var lastErr error
 
 	for attempt := 1; attempt <= maxRepairAttempts; attempt++ {
-		result, err := goai.GenerateObject[T](ctx, model, goai.WithPrompt(currentPrompt))
+		callOpts := append([]goai.Option{goai.WithPrompt(currentPrompt)}, opts...)
+		result, err := goai.GenerateObject[T](ctx, model, callOpts...)
 		if err == nil {
 			return result.Object, nil
 		}

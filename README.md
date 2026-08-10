@@ -42,8 +42,11 @@ go run ./cmd/api
 
 **3. `generator` (from `/server`):**
 
+The generator calls out to an LLM provider and (optionally) Langfuse, so it needs the repo-root `.env` loaded — see `.env.example`:
+
 ```sh
 cd server
+set -a && source ../.env && set +a
 go run ./cmd/generator
 ```
 
@@ -53,4 +56,27 @@ go run ./cmd/generator
 cd web
 yarn install
 yarn dev
+```
+
+## Testing
+
+**Go (`/server`):**
+
+```sh
+cd server
+go test ./...
+```
+
+**Integration tests:** exercise the full generation pipeline (`GeneratePipeline`: reference implementation, then transform and test-suite concurrently) against a real model. They're excluded from `go test ./...` via the `integration` build tag — slow, cost real API spend, and produce non-deterministic output. Requires `OPENAI_API_KEY` (see step 3 above):
+
+```sh
+cd server
+set -a && source ../.env && set +a
+go test -tags=integration ./internal/agents/... -run TestGenerationPipeline_Integration -v
+```
+
+Add `-race` to also check the concurrent transform/test-suite fan-out:
+
+```sh
+go test -race -tags=integration ./internal/agents/... -run TestGenerationPipeline_Integration -v
 ```

@@ -70,10 +70,7 @@ func CheckSpecCodeConsistency(ctx context.Context, model provider.LanguageModel,
 		result.Mismatches = []string{"model reported a spec/code inconsistency without describing any mismatch"}
 	}
 
-	return ConsistencyResult{
-		Passed:     result.Passed,
-		Mismatches: result.Mismatches,
-	}, nil
+	return ConsistencyResult(result), nil
 }
 
 func buildConsistencyPrompt(files []problems.ProblemFile) (string, error) {

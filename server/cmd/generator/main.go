@@ -28,19 +28,9 @@ func main() {
 		zap.String("difficulty", string(seed.Difficulty)),
 	)
 
-	files, err := agents.GenerateReference(context.Background(), model, seed)
+	files, err := agents.GeneratePipeline(context.Background(), model, seed)
 	if err != nil {
-		zap.L().Fatal("reference implementation generation failed", zap.Error(err))
-	}
-
-	files, err = agents.GenerateTransform(context.Background(), model, files, seed.TaskTypes)
-	if err != nil {
-		zap.L().Fatal("transform generation failed", zap.Error(err))
-	}
-
-	files, err = agents.GenerateTestSuite(context.Background(), model, files)
-	if err != nil {
-		zap.L().Fatal("test suite generation failed", zap.Error(err))
+		zap.L().Fatal("generation pipeline failed", zap.Error(err))
 	}
 
 	for _, f := range files {

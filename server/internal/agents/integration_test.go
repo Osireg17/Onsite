@@ -1,10 +1,10 @@
 //go:build integration
 
-// This file's test exercises the full generation pipeline end-to-end
-// (GenerateReference -> GenerateTransform -> GenerateTestSuite) against a
-// real model. It's guarded by the "integration" build tag since it's slow,
-// costs real API spend, and produces non-deterministic output — none of
-// which belong in the default `go test ./...` run. Only structural
+// This file's test exercises the full generation pipeline end-to-end via
+// GeneratePipeline (reference, then transform and test-suite concurrently)
+// against a real model. It's guarded by the "integration" build tag since
+// it's slow, costs real API spend, and produces non-deterministic output —
+// none of which belong in the default `go test ./...` run. Only structural
 // invariants are asserted (the same shape rules each agent already
 // self-enforces); behavioral correctness (does the injected bug actually
 // break a test, does the reference actually pass) requires executing the
@@ -13,6 +13,8 @@
 // Run explicitly with:
 //
 //	go test -tags=integration ./internal/agents/... -run TestGenerationPipeline_Integration -v
+//
+// Add -race to also check the concurrent transform/test-suite fan-out.
 package agents
 
 import (
@@ -37,101 +39,61 @@ func TestGenerationPipeline_Integration(t *testing.T) {
 		Difficulty: generation.DifficultyMedium,
 	}
 
-	referenceFiles, err := GenerateReference(context.Background(), model, seed)
+	files, err := GeneratePipeline(context.Background(), model, seed)
 	if err != nil {
-		t.Fatalf("GenerateReference failed: %v", err)
+		t.Fatalf("GeneratePipeline failed: %v", err)
 	}
-	assertReferenceShape(t, referenceFiles)
-
-	transformFiles, err := GenerateTransform(context.Background(), model, referenceFiles, seed.TaskTypes)
-	if err != nil {
-		t.Fatalf("GenerateTransform failed: %v", err)
-	}
-	assertTransformShape(t, referenceFiles, transformFiles)
-
-	finalFiles, err := GenerateTestSuite(context.Background(), model, transformFiles)
-	if err != nil {
-		t.Fatalf("GenerateTestSuite failed: %v", err)
-	}
-	assertTestSuiteShape(t, transformFiles, finalFiles)
+	assertPipelineShape(t, files)
 }
 
-func assertReferenceShape(t *testing.T, files []problems.ProblemFile) {
+func assertPipelineShape(t *testing.T, files []problems.ProblemFile) {
 	t.Helper()
 
-	sourceCount, specCount := 0, 0
+	sourceByPath := make(map[string]problems.ProblemFile)
+	starterByPath := make(map[string]problems.ProblemFile)
+	specCount, testCount := 0, 0
+
 	for _, f := range files {
 		switch f.Role {
 		case problems.RoleSource:
-			sourceCount++
 			if f.Content == "" {
 				t.Errorf("source file %q has empty content", f.Path)
 			}
+			sourceByPath[f.Path] = f
 		case problems.RoleSpec:
 			specCount++
+		case problems.RoleStarter:
+			starterByPath[f.Path] = f
+		case problems.RoleTest:
+			testCount++
 		}
 	}
-	if sourceCount == 0 {
+
+	if len(sourceByPath) == 0 {
 		t.Error("expected at least one source file, got none")
 	}
 	if specCount != 1 {
 		t.Errorf("expected exactly one spec file, got %d", specCount)
 	}
-}
-
-func assertTransformShape(t *testing.T, referenceFiles, transformFiles []problems.ProblemFile) {
-	t.Helper()
-
-	sourceByPath := make(map[string]problems.ProblemFile)
-	for _, f := range referenceFiles {
-		if f.Role == problems.RoleSource {
-			sourceByPath[f.Path] = f
-		}
-	}
-
-	starterByPath := make(map[string]problems.ProblemFile)
-	changed := 0
-	for _, f := range transformFiles {
-		if f.Role != problems.RoleStarter {
-			continue
-		}
-		starterByPath[f.Path] = f
-		if source, ok := sourceByPath[f.Path]; ok && source.Content != f.Content {
-			changed++
-		}
+	if testCount == 0 {
+		t.Error("expected at least one test file, got none")
 	}
 
 	if len(starterByPath) != len(sourceByPath) {
 		t.Errorf("expected a starter counterpart for all %d source files, got %d", len(sourceByPath), len(starterByPath))
 	}
-	for path := range sourceByPath {
-		if _, ok := starterByPath[path]; !ok {
+	changed := 0
+	for path, source := range sourceByPath {
+		starter, ok := starterByPath[path]
+		if !ok {
 			t.Errorf("source file %q has no starter counterpart", path)
+			continue
+		}
+		if starter.Content != source.Content {
+			changed++
 		}
 	}
 	if changed == 0 {
 		t.Error("expected at least one starter file to differ from its source counterpart, none did")
-	}
-}
-
-func assertTestSuiteShape(t *testing.T, transformFiles, finalFiles []problems.ProblemFile) {
-	t.Helper()
-
-	existingPaths := make(map[string]bool, len(transformFiles))
-	for _, f := range transformFiles {
-		existingPaths[f.Path] = true
-	}
-
-	testCount := 0
-	for _, f := range finalFiles {
-		if !existingPaths[f.Path] {
-			if f.Role != problems.RoleTest {
-				t.Errorf("expected new file %q to have role %q, got %q", f.Path, problems.RoleTest, f.Role)
-			}
-			testCount++
-		}
-	}
-	if testCount == 0 {
-		t.Error("expected at least one new test file, got none")
 	}
 }

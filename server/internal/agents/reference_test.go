@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/osiobomighie/onsite/server/internal/generation"
@@ -16,17 +17,32 @@ import (
 // fakeModel returns Text from responses in order, one per call. Extra calls
 // beyond len(responses) reuse the last response. If apiErr is set, every
 // call returns it instead of a response.
+//
+// Guarded by mu because GeneratePipeline calls the model concurrently from
+// multiple goroutines (transform and test-suite generation run in
+// parallel). transformResponses/testSuiteResponses give each of those
+// branches its own deterministic response sequence, keyed by system prompt,
+// independent of goroutine scheduling order — mirroring how
+// consistencyResponses already isolates the nested consistency check.
 type fakeModel struct {
 	responses            []string
 	consistencyResponses []string
 	consistencyIndex     int
+	transformResponses   []string
+	transformIndex       int
+	testSuiteResponses   []string
+	testSuiteIndex       int
 	apiErr               *goai.APIError
 	prompts              []string
+	mu                   sync.Mutex
 }
 
 func (f *fakeModel) ModelID() string { return "fake-model" }
 
 func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams) (*provider.GenerateResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	f.prompts = append(f.prompts, lastUserMessageText(params))
 
 	if f.apiErr != nil {
@@ -43,6 +59,22 @@ func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams
 			f.consistencyIndex++
 		}
 		return &provider.GenerateResult{Text: response, FinishReason: provider.FinishStop}, nil
+	}
+	if params.System == transformAgentSystemPrompt && len(f.transformResponses) > 0 {
+		idx := f.transformIndex
+		if idx >= len(f.transformResponses) {
+			idx = len(f.transformResponses) - 1
+		}
+		f.transformIndex++
+		return &provider.GenerateResult{Text: f.transformResponses[idx], FinishReason: provider.FinishStop}, nil
+	}
+	if params.System == testSuiteAgentSystemPrompt && len(f.testSuiteResponses) > 0 {
+		idx := f.testSuiteIndex
+		if idx >= len(f.testSuiteResponses) {
+			idx = len(f.testSuiteResponses) - 1
+		}
+		f.testSuiteIndex++
+		return &provider.GenerateResult{Text: f.testSuiteResponses[idx], FinishReason: provider.FinishStop}, nil
 	}
 
 	idx := len(f.prompts) - 1

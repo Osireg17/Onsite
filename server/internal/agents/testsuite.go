@@ -78,6 +78,11 @@ func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files 
 		}
 
 		if shapeErr := validateTestShape(result.Files, files); shapeErr != nil {
+			zap.L().Warn("agents: test suite response failed shape validation",
+				zap.Int("attempt", attempt),
+				zap.Int("max_attempts", maxTestShapeRetries),
+				zap.Error(shapeErr),
+			)
 			currentPrompt = repairPrompt(basePrompt, shapeErr)
 			continue
 		}

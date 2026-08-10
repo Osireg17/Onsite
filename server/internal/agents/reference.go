@@ -93,6 +93,11 @@ func GenerateReference(ctx context.Context, model provider.LanguageModel, seed g
 		}
 
 		lastConsistencyResult = consistency
+		zap.L().Warn("agents: reference implementation failed spec-code consistency check",
+			zap.Int("attempt", consistencyAttempt),
+			zap.Int("max_attempts", maxConsistencyRetries),
+			zap.Strings("mismatches", consistency.Mismatches),
+		)
 		currentPrompt = consistencyRepairPrompt(basePrompt, files, consistency.Mismatches)
 	}
 
@@ -128,6 +133,11 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 		}
 
 		if shapeErr := validateShape(result.Files); shapeErr != nil {
+			zap.L().Warn("agents: reference implementation response failed shape validation",
+				zap.Int("attempt", attempt),
+				zap.Int("max_attempts", maxShapeRetries),
+				zap.Error(shapeErr),
+			)
 			currentPrompt = repairPrompt(basePrompt, shapeErr)
 			continue
 		}

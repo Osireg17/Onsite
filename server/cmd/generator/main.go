@@ -33,6 +33,11 @@ func main() {
 		zap.L().Fatal("reference implementation generation failed", zap.Error(err))
 	}
 
+	files, err = agents.GenerateTransform(context.Background(), model, files, seed.TaskTypes)
+	if err != nil {
+		zap.L().Fatal("transform generation failed", zap.Error(err))
+	}
+
 	files, err = agents.GenerateTestSuite(context.Background(), model, files)
 	if err != nil {
 		zap.L().Fatal("test suite generation failed", zap.Error(err))

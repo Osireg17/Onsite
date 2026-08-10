@@ -43,6 +43,21 @@ func TestCheckSpecCodeConsistency_ReturnsMismatches(t *testing.T) {
 	}
 }
 
+func TestCheckSpecCodeConsistency_FailureWithoutMismatchesGetsDefaultReason(t *testing.T) {
+	model := &fakeModel{consistencyResponses: []string{`{"passed":false,"mismatches":[]}`}}
+
+	result, err := CheckSpecCodeConsistency(context.Background(), model, consistencyTestFiles)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if result.Passed {
+		t.Fatal("expected consistency check to fail")
+	}
+	if len(result.Mismatches) == 0 {
+		t.Fatal("expected a default mismatch reason when the model reports failure with no mismatches")
+	}
+}
+
 func TestGenerateReference_RetriesConsistencyWithLatestMismatch(t *testing.T) {
 	model := &fakeModel{
 		responses: []string{validReferenceJSON, validReferenceJSON},

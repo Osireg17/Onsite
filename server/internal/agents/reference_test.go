@@ -32,7 +32,7 @@ func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams
 	if f.apiErr != nil {
 		return nil, f.apiErr
 	}
-	if strings.Contains(lastUserMessageText(params), "Compare the following Markdown spec") {
+	if params.System == consistencyAgentSystemPrompt {
 		response := `{"passed":true,"mismatches":[]}`
 		if len(f.consistencyResponses) > 0 {
 			idx := f.consistencyIndex

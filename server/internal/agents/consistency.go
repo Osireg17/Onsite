@@ -66,6 +66,8 @@ func CheckSpecCodeConsistency(ctx context.Context, model provider.LanguageModel,
 
 	if result.Passed {
 		result.Mismatches = nil
+	} else if len(result.Mismatches) == 0 {
+		result.Mismatches = []string{"model reported a spec/code inconsistency without describing any mismatch"}
 	}
 
 	return ConsistencyResult{

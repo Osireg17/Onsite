@@ -86,7 +86,7 @@ func GenerateReference(ctx context.Context, model provider.LanguageModel, seed g
 
 		consistency, err := CheckSpecCodeConsistency(ctx, model, files)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("agents: spec-code consistency check failed on attempt %d: %w", consistencyAttempt, err)
 		}
 		if consistency.Passed {
 			return files, nil

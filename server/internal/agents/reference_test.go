@@ -17,9 +17,11 @@ import (
 // beyond len(responses) reuse the last response. If apiErr is set, every
 // call returns it instead of a response.
 type fakeModel struct {
-	responses []string
-	apiErr    *goai.APIError
-	prompts   []string
+	responses            []string
+	consistencyResponses []string
+	consistencyIndex     int
+	apiErr               *goai.APIError
+	prompts              []string
 }
 
 func (f *fakeModel) ModelID() string { return "fake-model" }
@@ -29,6 +31,18 @@ func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams
 
 	if f.apiErr != nil {
 		return nil, f.apiErr
+	}
+	if strings.Contains(lastUserMessageText(params), "Compare the following Markdown spec") {
+		response := `{"passed":true,"mismatches":[]}`
+		if len(f.consistencyResponses) > 0 {
+			idx := f.consistencyIndex
+			if idx >= len(f.consistencyResponses) {
+				idx = len(f.consistencyResponses) - 1
+			}
+			response = f.consistencyResponses[idx]
+			f.consistencyIndex++
+		}
+		return &provider.GenerateResult{Text: response, FinishReason: provider.FinishStop}, nil
 	}
 
 	idx := len(f.prompts) - 1
@@ -86,8 +100,8 @@ func TestGenerateReference_SucceedsFirstTry(t *testing.T) {
 	if len(files) != 2 {
 		t.Fatalf("expected 2 files, got %d", len(files))
 	}
-	if len(model.prompts) != 1 {
-		t.Fatalf("expected exactly 1 call, got %d", len(model.prompts))
+	if len(model.prompts) != 2 {
+		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
 	}
 }
 
@@ -103,8 +117,8 @@ func TestGenerateReference_RetriesOnMissingSourceFile(t *testing.T) {
 	if len(files) != 2 {
 		t.Fatalf("expected 2 files, got %d", len(files))
 	}
-	if len(model.prompts) != 2 {
-		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	if len(model.prompts) != 3 {
+		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
 	}
 	if !strings.Contains(model.prompts[1], "did not satisfy the required shape") {
 		t.Fatalf("expected retry prompt to include shape-repair instructions, got %q", model.prompts[1])
@@ -120,8 +134,8 @@ func TestGenerateReference_RetriesOnMissingSpecFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
-	if len(model.prompts) != 2 {
-		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	if len(model.prompts) != 3 {
+		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
 	}
 }
 
@@ -137,8 +151,8 @@ func TestGenerateReference_RetriesOnDuplicatePaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
-	if len(model.prompts) != 2 {
-		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	if len(model.prompts) != 3 {
+		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
 	}
 }
 
@@ -152,8 +166,8 @@ func TestGenerateReference_RepairPromptDoesNotCompoundAcrossRetries(t *testing.T
 	if err != nil {
 		t.Fatalf("expected no error after two shape-repair retries, got %v", err)
 	}
-	if len(model.prompts) != 3 {
-		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
+	if len(model.prompts) != 4 {
+		t.Fatalf("expected exactly 4 calls, got %d", len(model.prompts))
 	}
 
 	thirdPrompt := model.prompts[2]

@@ -11,6 +11,10 @@ Compare the Markdown spec with the generated Python source files. Check both dir
 
 Ignore private functions and methods whose names begin with an underscore. Do not infer or validate runtime behavior, implementation quality, test coverage, or undocumented private helpers.
 
+Treat the review as incomplete until all public API items found in both the spec and the source have been checked against these rules. If required context is missing or ambiguous, do not guess; report the specific missing or ambiguous declaration as a mismatch.
+
+Before finalizing, verify that each reported mismatch is grounded in an explicit spec declaration and an explicit source declaration, and that no extra fields or prose are included.
+
 Return JSON matching this schema exactly:
 
 {
@@ -19,3 +23,5 @@ Return JSON matching this schema exactly:
 }
 
 Set "passed" to false when any public API mismatch exists. Include one concise, actionable string in "mismatches" for each mismatch, naming the spec declaration and the source declaration. Set "mismatches" to an empty array when "passed" is true.
+
+Output only the JSON object.

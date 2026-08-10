@@ -1,0 +1,163 @@
+package agents
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"strings"
+
+	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/osiobomighie/onsite/server/internal/logging"
+	"github.com/osiobomighie/onsite/server/internal/problems"
+	"github.com/zendev-sh/goai"
+	"github.com/zendev-sh/goai/observability/langfuse"
+	"github.com/zendev-sh/goai/provider"
+	"go.uber.org/zap"
+)
+
+// testSuiteAgentTraceName identifies this agent's traces in Langfuse.
+const testSuiteAgentTraceName = "test-suite-agent"
+
+//go:embed prompts/testsuite.md
+var testSuiteAgentSystemPrompt string
+
+// maxTestShapeRetries bounds how many times we feed a structurally invalid
+// test-suite response back to the model before giving up. Kept separate from
+// maxShapeRetries so the two agents' retry budgets can be tuned independently.
+const maxTestShapeRetries = 3
+
+// testSuiteOutput is the schema GenerateStructured decodes the model's
+// response into.
+type testSuiteOutput struct {
+	Files []problems.ProblemFile `json:"files"`
+}
+
+// GenerateTestSuite writes a read-only Python test suite against the spec in
+// files, without reading the reference implementation's own source content —
+// only its file paths, so tests can import correctly without overfitting to
+// implementation details the spec never promised.
+//
+// Preconditions:
+//   - files is the output of GenerateReference: at least one problems.RoleSource
+//     file and exactly one problems.RoleSpec file.
+//
+// Constraints:
+//   - Returned files are files with a new problems.RoleTest file (or files)
+//     appended, at least one, whose paths do not collide with any path in files.
+//
+// Side effects:
+//   - None. Files are returned in memory only; nothing is persisted.
+//
+// Signals:
+//   - files has no spec file or no source file → error.
+//   - Model never produces a valid shape within maxTestShapeRetries attempts →
+//     error.
+//   - Any error from generation.GenerateStructured (decode exhaustion,
+//     invalid API key, provider error, cancelled context) is returned as-is.
+func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile) ([]problems.ProblemFile, error) {
+	basePrompt, err := buildTestSuitePrompt(files)
+	if err != nil {
+		return nil, err
+	}
+	currentPrompt := basePrompt
+
+	tracing := langfuse.WithTracing(
+		langfuse.TraceName(testSuiteAgentTraceName),
+		langfuse.Environment(logging.Environment()),
+		langfuse.OnFlushError(func(err error) {
+			zap.L().Error("langfuse: flush error", zap.Error(err))
+		}),
+	)
+
+	system := goai.WithSystem(testSuiteAgentSystemPrompt)
+
+	for attempt := 1; attempt <= maxTestShapeRetries; attempt++ {
+		result, err := generation.GenerateStructured[testSuiteOutput](ctx, model, currentPrompt, system, tracing)
+		if err != nil {
+			return nil, err
+		}
+
+		if shapeErr := validateTestShape(result.Files, files); shapeErr != nil {
+			currentPrompt = repairPrompt(basePrompt, shapeErr)
+			continue
+		}
+
+		return append(files, result.Files...), nil
+	}
+
+	return nil, fmt.Errorf("agents: gave up producing a valid test suite after %d attempts", maxTestShapeRetries)
+}
+
+// buildTestSuitePrompt describes the spec-under-test and the paths of the
+// files that implement it. Source file content is deliberately omitted —
+// only files' paths are included, so the model can write correct imports
+// without reading (and overfitting to) the implementation itself.
+func buildTestSuitePrompt(files []problems.ProblemFile) (string, error) {
+	var spec string
+	var sourcePaths []string
+
+	for _, file := range files {
+		switch file.Role {
+		case problems.RoleSpec:
+			if spec != "" {
+				return "", fmt.Errorf("agents: expected exactly one spec file")
+			}
+			spec = file.Content
+		case problems.RoleSource:
+			sourcePaths = append(sourcePaths, file.Path)
+		}
+	}
+
+	if spec == "" {
+		return "", fmt.Errorf("agents: test-suite generation requires a spec file")
+	}
+	if len(sourcePaths) == 0 {
+		return "", fmt.Errorf("agents: test-suite generation requires at least one source file")
+	}
+
+	var prompt strings.Builder
+	prompt.WriteString("Write a Python test suite against the following Markdown spec.\n\n")
+	prompt.WriteString("<spec>\n")
+	prompt.WriteString(spec)
+	prompt.WriteString("\n</spec>\n\n<source-file-paths>\n")
+	for _, path := range sourcePaths {
+		fmt.Fprintf(&prompt, "%s\n", path)
+	}
+	prompt.WriteString("</source-file-paths>")
+
+	return prompt.String(), nil
+}
+
+// validateTestShape checks structural rules that a schema-valid response can
+// still violate: at least one test file, no duplicate paths among the new
+// files, and no path collision with the existing files the test suite was
+// generated against.
+func validateTestShape(newFiles []problems.ProblemFile, existingFiles []problems.ProblemFile) error {
+	existingPaths := make(map[string]bool, len(existingFiles))
+	for _, f := range existingFiles {
+		existingPaths[f.Path] = true
+	}
+
+	seenPaths := make(map[string]bool, len(newFiles))
+	testCount := 0
+
+	for _, f := range newFiles {
+		if existingPaths[f.Path] {
+			return fmt.Errorf("file path %q collides with an existing file", f.Path)
+		}
+		if seenPaths[f.Path] {
+			return fmt.Errorf("duplicate file path %q", f.Path)
+		}
+		seenPaths[f.Path] = true
+
+		if f.Role == problems.RoleTest {
+			testCount++
+		}
+	}
+
+	if testCount == 0 {
+		return fmt.Errorf("expected at least one file with role %q, got none", problems.RoleTest)
+	}
+
+	return nil
+}

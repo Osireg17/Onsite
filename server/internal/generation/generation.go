@@ -47,6 +47,12 @@ func GenerateStructured[T any](ctx context.Context, model provider.LanguageModel
 			return zero, fmt.Errorf("generation: context ended before completion: %w", ctx.Err())
 		}
 
+		if _, ok := errors.AsType[*goai.ContextOverflowError](err); ok {
+			// Not retryable: the prompt itself is too large for the model's
+			// context window, and a repair prompt only grows it further.
+			return zero, fmt.Errorf("generation: prompt exceeded model context window: %w", err)
+		}
+
 		if apiErr, ok := errors.AsType[*goai.APIError](err); ok {
 			if apiErr.StatusCode == 401 {
 				return zero, fmt.Errorf("openai: invalid or missing API key: %w", err)

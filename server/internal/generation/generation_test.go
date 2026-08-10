@@ -20,9 +20,10 @@ type testResult struct {
 // call returns it instead of a response, simulating a rejected API key or
 // other provider-level failure (e.g. rate limit).
 type fakeModel struct {
-	responses []string
-	apiErr    *goai.APIError
-	prompts   []string
+	responses   []string
+	apiErr      *goai.APIError
+	overflowErr *goai.ContextOverflowError
+	prompts     []string
 }
 
 func (f *fakeModel) ModelID() string { return "fake-model" }
@@ -32,6 +33,9 @@ func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams
 
 	if f.apiErr != nil {
 		return nil, f.apiErr
+	}
+	if f.overflowErr != nil {
+		return nil, f.overflowErr
 	}
 
 	idx := len(f.prompts) - 1
@@ -158,6 +162,23 @@ func TestGenerateStructured_FailsFastOnNon401APIError(t *testing.T) {
 	}
 	if len(model.prompts) != 1 {
 		t.Fatalf("expected exactly 1 call — our repair loop must not retry an APIError a second time on top of GoAI's own internal retries, got %d calls", len(model.prompts))
+	}
+}
+
+func TestGenerateStructured_FailsFastOnContextOverflow(t *testing.T) {
+	model := &fakeModel{
+		overflowErr: &goai.ContextOverflowError{Message: "prompt too long"},
+	}
+
+	_, err := GenerateStructured[testResult](context.Background(), model, "summarize this")
+	if err == nil {
+		t.Fatal("expected an error for context overflow, got nil")
+	}
+	if !strings.Contains(err.Error(), "exceeded model context window") {
+		t.Fatalf("expected context-overflow error message, got %q", err.Error())
+	}
+	if len(model.prompts) != 1 {
+		t.Fatalf("expected exactly 1 call — context overflow must not be retried with a repair prompt, got %d calls", len(model.prompts))
 	}
 }
 

@@ -33,6 +33,11 @@ func main() {
 		zap.L().Fatal("reference implementation generation failed", zap.Error(err))
 	}
 
+	files, err = agents.GenerateTestSuite(context.Background(), model, files)
+	if err != nil {
+		zap.L().Fatal("test suite generation failed", zap.Error(err))
+	}
+
 	for _, f := range files {
 		zap.L().Info("generated file",
 			zap.String("path", f.Path),

@@ -139,9 +139,11 @@ func validateTestShape(newFiles []problems.ProblemFile, existingFiles []problems
 	}
 
 	seenPaths := make(map[string]bool, len(newFiles))
-	testCount := 0
 
 	for _, f := range newFiles {
+		if f.Role != problems.RoleTest {
+			return fmt.Errorf("expected every file to have role %q, got %q for %q", problems.RoleTest, f.Role, f.Path)
+		}
 		if existingPaths[f.Path] {
 			return fmt.Errorf("file path %q collides with an existing file", f.Path)
 		}
@@ -149,13 +151,9 @@ func validateTestShape(newFiles []problems.ProblemFile, existingFiles []problems
 			return fmt.Errorf("duplicate file path %q", f.Path)
 		}
 		seenPaths[f.Path] = true
-
-		if f.Role == problems.RoleTest {
-			testCount++
-		}
 	}
 
-	if testCount == 0 {
+	if len(newFiles) == 0 {
 		return fmt.Errorf("expected at least one file with role %q, got none", problems.RoleTest)
 	}
 

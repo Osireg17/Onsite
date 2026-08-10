@@ -98,6 +98,31 @@ func TestGenerateTestSuite_RetriesOnDuplicatePathAmongNewFiles(t *testing.T) {
 	}
 }
 
+func TestGenerateTestSuite_RetriesOnNonTestRoleInResponse(t *testing.T) {
+	extraSourceJSON := `{"files":[
+		{"path":"test_main.py","content":"pass\n","role":"test"},
+		{"path":"helpers.py","content":"def sneaky(): pass\n","role":"source"}
+	]}`
+
+	model := &fakeModel{responses: []string{extraSourceJSON, validTestSuiteJSON}}
+
+	files, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	if err != nil {
+		t.Fatalf("expected no error after shape-repair retry, got %v", err)
+	}
+	for _, f := range files {
+		if f.Path == "helpers.py" {
+			t.Fatalf("expected the smuggled non-test file to be rejected, not appended: %#v", files)
+		}
+	}
+	if len(model.prompts) != 2 {
+		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	}
+	if !strings.Contains(model.prompts[1], "expected every file to have role") {
+		t.Fatalf("expected retry prompt to explain the role violation, got %q", model.prompts[1])
+	}
+}
+
 func TestGenerateTestSuite_GivesUpAfterMaxTestShapeRetries(t *testing.T) {
 	noTestJSON := `{"files":[{"path":"helpers.py","content":"pass\n","role":"source"}]}`
 
@@ -186,6 +211,14 @@ func TestValidateTestShape(t *testing.T) {
 		{
 			name: "no test file",
 			newFiles: []problems.ProblemFile{
+				{Path: "helpers.py", Content: "pass", Role: problems.RoleSource},
+			},
+			wantErr: true,
+		},
+		{
+			name: "non-test role smuggled alongside a valid test file",
+			newFiles: []problems.ProblemFile{
+				{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
 				{Path: "helpers.py", Content: "pass", Role: problems.RoleSource},
 			},
 			wantErr: true,

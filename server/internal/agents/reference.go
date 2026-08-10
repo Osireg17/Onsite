@@ -93,7 +93,7 @@ func GenerateReference(ctx context.Context, model provider.LanguageModel, seed g
 		}
 
 		lastConsistencyResult = consistency
-		currentPrompt = consistencyRepairPrompt(basePrompt, consistency.Mismatches)
+		currentPrompt = consistencyRepairPrompt(basePrompt, files, consistency.Mismatches)
 	}
 
 	return nil, fmt.Errorf(
@@ -193,10 +193,20 @@ func repairPrompt(originalPrompt string, shapeErr error) string {
 	)
 }
 
-func consistencyRepairPrompt(originalPrompt string, mismatches []string) string {
-	return fmt.Sprintf(
-		"%s\n\nThe previous reference artifact failed the spec-code consistency check for these reasons:\n- %s\nGenerate a new reference implementation whose public signatures match the spec exactly.",
-		originalPrompt,
-		strings.Join(mismatches, "\n- "),
-	)
+// consistencyRepairPrompt asks the model to correct a reference artifact
+// that failed the spec-code consistency check. It includes the failing
+// artifact itself (not just the mismatch descriptions) so the model can see
+// exactly what it wrote instead of regenerating from scratch and risking the
+// same mismatch again.
+func consistencyRepairPrompt(originalPrompt string, files []problems.ProblemFile, mismatches []string) string {
+	var sb strings.Builder
+	sb.WriteString(originalPrompt)
+	sb.WriteString("\n\nThe previous reference artifact failed the spec-code consistency check for these reasons:\n- ")
+	sb.WriteString(strings.Join(mismatches, "\n- "))
+	sb.WriteString("\n\nHere is the previous attempt, which you must correct:\n\n")
+	for _, f := range files {
+		fmt.Fprintf(&sb, "<file path=%q role=%q>\n%s\n</file>\n", f.Path, f.Role, f.Content)
+	}
+	sb.WriteString("\nGenerate a corrected reference implementation whose public signatures match the spec exactly.")
+	return sb.String()
 }

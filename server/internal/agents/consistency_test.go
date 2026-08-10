@@ -80,6 +80,9 @@ func TestGenerateReference_RetriesConsistencyWithLatestMismatch(t *testing.T) {
 	if !strings.Contains(model.prompts[2], "source declares get_user(id: str)") {
 		t.Fatalf("expected latest mismatch in retry prompt, got %q", model.prompts[2])
 	}
+	if !strings.Contains(model.prompts[2], "main.py") || !strings.Contains(model.prompts[2], "def add(a, b):") {
+		t.Fatalf("expected the failing artifact's files to be included in the retry prompt, got %q", model.prompts[2])
+	}
 }
 
 func TestGenerateReference_GivesUpAfterConsistencyRetries(t *testing.T) {

@@ -67,7 +67,8 @@ type referenceOutput struct {
 //   - Any error from generation.GenerateStructured (decode exhaustion,
 //     invalid API key, provider error, cancelled context) is returned as-is.
 func GenerateReference(ctx context.Context, model provider.LanguageModel, seed generation.SeedParams) ([]problems.ProblemFile, error) {
-	prompt := buildPrompt(seed)
+	basePrompt := buildPrompt(seed)
+	currentPrompt := basePrompt
 	tracing := langfuse.WithTracing(
 		langfuse.TraceName(referenceAgentTraceName),
 		langfuse.Metadata(map[string]any{
@@ -84,13 +85,13 @@ func GenerateReference(ctx context.Context, model provider.LanguageModel, seed g
 	system := goai.WithSystem(referenceAgentSystemPrompt)
 
 	for attempt := 1; attempt <= maxShapeRetries; attempt++ {
-		result, err := generation.GenerateStructured[referenceOutput](ctx, model, prompt, system, tracing)
+		result, err := generation.GenerateStructured[referenceOutput](ctx, model, currentPrompt, system, tracing)
 		if err != nil {
 			return nil, err
 		}
 
 		if shapeErr := validateShape(result.Files); shapeErr != nil {
-			prompt = repairPrompt(prompt, shapeErr)
+			currentPrompt = repairPrompt(basePrompt, shapeErr)
 			continue
 		}
 

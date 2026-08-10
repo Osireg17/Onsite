@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,18 +45,24 @@ func (f *fakeModel) DoStream(_ context.Context, _ provider.GenerateParams) (*pro
 	return nil, errors.New("streaming not supported by fakeModel")
 }
 
+// lastUserMessageText returns the text of the last message with
+// provider.RoleUser, rather than assuming the array's last element is the
+// user prompt — GenerateObject may append other roles depending on
+// provider/options.
 func lastUserMessageText(params provider.GenerateParams) string {
-	if len(params.Messages) == 0 {
-		return ""
-	}
-	msg := params.Messages[len(params.Messages)-1]
-	var sb strings.Builder
-	for _, part := range msg.Content {
-		if part.Type == provider.PartText {
-			sb.WriteString(part.Text)
+	for _, msg := range slices.Backward(params.Messages) {
+		if msg.Role != provider.RoleUser {
+			continue
 		}
+		var sb strings.Builder
+		for _, part := range msg.Content {
+			if part.Type == provider.PartText {
+				sb.WriteString(part.Text)
+			}
+		}
+		return sb.String()
 	}
-	return sb.String()
+	return ""
 }
 
 var testSeed = generation.SeedParams{
@@ -132,6 +139,32 @@ func TestGenerateReference_RetriesOnDuplicatePaths(t *testing.T) {
 	}
 	if len(model.prompts) != 2 {
 		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	}
+}
+
+func TestGenerateReference_RepairPromptDoesNotCompoundAcrossRetries(t *testing.T) {
+	noSourceJSON := `{"files":[{"path":"README.md","content":"# Spec\n","role":"spec"}]}`
+	noSpecJSON := `{"files":[{"path":"main.py","content":"pass\n","role":"source"}]}`
+
+	model := &fakeModel{responses: []string{noSourceJSON, noSpecJSON, validReferenceJSON}}
+
+	_, err := GenerateReference(context.Background(), model, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error after two shape-repair retries, got %v", err)
+	}
+	if len(model.prompts) != 3 {
+		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
+	}
+
+	thirdPrompt := model.prompts[2]
+	if !strings.Contains(thirdPrompt, "did not satisfy the required shape") {
+		t.Fatalf("expected the third call's prompt to include repair instructions, got %q", thirdPrompt)
+	}
+	if strings.Count(thirdPrompt, "did not satisfy the required shape") != 1 {
+		t.Fatalf("expected repair instructions to appear exactly once (not nested from prior attempts), got %q", thirdPrompt)
+	}
+	if !strings.Contains(thirdPrompt, string(problems.RoleSpec)) {
+		t.Fatalf("expected the third call's prompt to reflect the second attempt's error (missing %q), got %q", problems.RoleSpec, thirdPrompt)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"strings"
 
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/logging"
@@ -39,6 +40,10 @@ var referenceAgentSystemPrompt string
 // satisfy this agent's own shape rules (see validateShape).
 const maxShapeRetries = 3
 
+// maxConsistencyRetries bounds how many reference artifacts may be generated
+// after the consistency gate reports a semantic spec/code mismatch.
+const maxConsistencyRetries = 3
+
 // referenceOutput is the schema GenerateStructured decodes the model's
 // response into.
 type referenceOutput struct {
@@ -46,10 +51,10 @@ type referenceOutput struct {
 }
 
 // GenerateReference produces a correct multi-file Python reference
-// implementation plus a markdown spec for the given seed. The model's code
-// is trusted as-is — this stage does not verify correctness by execution,
-// that happens later in the QA harness. Duplicate avoidance and
-// non-Python languages are not yet supported; seed carries no such input.
+// implementation plus a markdown spec for the given seed. The returned
+// artifact must also pass the LLM-based public-API consistency gate; execution
+// correctness is still verified later in the QA harness. Duplicate avoidance
+// and non-Python languages are not yet supported; seed carries no such input.
 //
 // Preconditions:
 // - model must be a language model reachable via GenerateStructured.
@@ -64,11 +69,43 @@ type referenceOutput struct {
 // Signals:
 //   - Model never produces a valid shape within maxShapeRetries attempts →
 //     error.
+//   - Model produces a shape-valid but inconsistent artifact for
+//     maxConsistencyRetries attempts → error containing the final mismatches.
 //   - Any error from generation.GenerateStructured (decode exhaustion,
 //     invalid API key, provider error, cancelled context) is returned as-is.
 func GenerateReference(ctx context.Context, model provider.LanguageModel, seed generation.SeedParams) ([]problems.ProblemFile, error) {
 	basePrompt := buildPrompt(seed)
 	currentPrompt := basePrompt
+	var lastConsistencyResult ConsistencyResult
+
+	for consistencyAttempt := 1; consistencyAttempt <= maxConsistencyRetries; consistencyAttempt++ {
+		files, err := generateReferenceWithShapeRetries(ctx, model, currentPrompt, seed)
+		if err != nil {
+			return nil, err
+		}
+
+		consistency, err := CheckSpecCodeConsistency(ctx, model, files)
+		if err != nil {
+			return nil, fmt.Errorf("agents: spec-code consistency check failed on attempt %d: %w", consistencyAttempt, err)
+		}
+		if consistency.Passed {
+			return files, nil
+		}
+
+		lastConsistencyResult = consistency
+		currentPrompt = consistencyRepairPrompt(basePrompt, files, consistency.Mismatches)
+	}
+
+	return nil, fmt.Errorf(
+		"agents: gave up producing a spec-code consistent reference implementation after %d attempts: %s",
+		maxConsistencyRetries,
+		strings.Join(lastConsistencyResult.Mismatches, "; "),
+	)
+}
+
+func generateReferenceWithShapeRetries(ctx context.Context, model provider.LanguageModel, prompt string, seed generation.SeedParams) ([]problems.ProblemFile, error) {
+	basePrompt := prompt
+	currentPrompt := prompt
 	tracing := langfuse.WithTracing(
 		langfuse.TraceName(referenceAgentTraceName),
 		langfuse.Metadata(map[string]any{
@@ -154,4 +191,22 @@ func repairPrompt(originalPrompt string, shapeErr error) string {
 			"Respond again with a file list that satisfies all the rules above.",
 		originalPrompt, shapeErr.Error(),
 	)
+}
+
+// consistencyRepairPrompt asks the model to correct a reference artifact
+// that failed the spec-code consistency check. It includes the failing
+// artifact itself (not just the mismatch descriptions) so the model can see
+// exactly what it wrote instead of regenerating from scratch and risking the
+// same mismatch again.
+func consistencyRepairPrompt(originalPrompt string, files []problems.ProblemFile, mismatches []string) string {
+	var sb strings.Builder
+	sb.WriteString(originalPrompt)
+	sb.WriteString("\n\nThe previous reference artifact failed the spec-code consistency check for these reasons:\n- ")
+	sb.WriteString(strings.Join(mismatches, "\n- "))
+	sb.WriteString("\n\nHere is the previous attempt, which you must correct:\n\n")
+	for _, f := range files {
+		fmt.Fprintf(&sb, "<file path=%q role=%q>\n%s\n</file>\n", f.Path, f.Role, f.Content)
+	}
+	sb.WriteString("\nGenerate a corrected reference implementation whose public signatures match the spec exactly.")
+	return sb.String()
 }

@@ -124,6 +124,13 @@ func runSuite(ctx context.Context, client *judge0.Client, implementation, tests 
 			zap.String("stderr", result.Stderr),
 			zap.String("compile_output", result.CompileOutput),
 		)
+		// A non-Accepted status (time limit exceeded, runtime error, etc.)
+		// means the run script itself never finished normally — testRunnerScript
+		// prints nothing but PASS/FAIL lines and always exits 0 when it does
+		// run, so stdout here is not a trustworthy source of test outcomes and
+		// must not be parsed as if it were.
+		return nil, fmt.Errorf("submission did not reach Accepted status: %d %s (stderr=%q compile_output=%q)",
+			result.StatusID, result.StatusDescription, result.Stderr, result.CompileOutput)
 	}
 
 	outcomes := parseTestOutcomes(result.Stdout)

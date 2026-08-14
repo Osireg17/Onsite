@@ -3,6 +3,11 @@
 // for representing a problem's files.
 package problems
 
+import (
+	"path"
+	"strings"
+)
+
 // FileRole identifies what part a file plays in a generated problem.
 // source and spec are produced by the reference implementation agent;
 // starter and test are produced by later pipeline stages (transform and
@@ -26,4 +31,18 @@ type ProblemFile struct {
 	Path    string   `json:"path"`
 	Content string   `json:"content"`
 	Role    FileRole `json:"role"`
+}
+
+// ValidPath reports whether p is safe to use as a relative file path — under
+// a local temp directory or as a zip entry name. Every ProblemFile.Path
+// originates from an LLM call and must be validated before it touches the
+// filesystem or an archive: an absolute path or a "../" segment could escape
+// whatever directory it's joined into (zip slip), and an empty or "."/".."
+// path resolves to nothing usable.
+func ValidPath(p string) bool {
+	if p == "" || path.IsAbs(p) {
+		return false
+	}
+	cleaned := path.Clean(p)
+	return cleaned != "." && cleaned != ".." && !strings.HasPrefix(cleaned, "../")
 }

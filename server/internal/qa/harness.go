@@ -53,6 +53,9 @@ func RunHarness(ctx context.Context, client *judge0.Client, files []problems.Pro
 	if err != nil {
 		return Result{}, fmt.Errorf("qa: running reference solution: %w", err)
 	}
+	if result, failed := checkTestCoverage(referenceOutcomes, allTestIDs); failed {
+		return result, nil
+	}
 	if result, failed := checkReference(referenceOutcomes, allTestIDs); failed {
 		return result, nil
 	}
@@ -62,6 +65,29 @@ func RunHarness(ctx context.Context, client *judge0.Client, files []problems.Pro
 		return Result{}, fmt.Errorf("qa: running starter code: %w", err)
 	}
 	return checkStarter(starterOutcomes, allTestIDs, changedMethods, methodTests), nil
+}
+
+// checkTestCoverage verifies every test the runner actually discovered and
+// executed is accounted for in methodTests. allTestIDs — and therefore every
+// other check in this file — is derived solely from the test-suite agent's
+// self-reported method_tests mapping; a real test file the agent omitted
+// from that mapping would otherwise never be checked at all, letting the
+// reference fail it or the starter fail it unexpectedly with the gate still
+// passing.
+func checkTestCoverage(outcomes map[string]bool, allTestIDs []string) (Result, bool) {
+	expected := toSet(allTestIDs)
+	var uncovered []string
+	for id := range outcomes {
+		if !expected[id] {
+			uncovered = append(uncovered, id)
+		}
+	}
+	if len(uncovered) > 0 {
+		return Result{Passed: false, Reasons: []string{
+			fmt.Sprintf("test suite contains %d test(s) not covered by method_tests: %s", len(uncovered), joinSorted(uncovered)),
+		}}, true
+	}
+	return Result{}, false
 }
 
 // checkReference verifies the reference solution passed every expected

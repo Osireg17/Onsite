@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"time"
+
 	"github.com/osiobomighie/onsite/server/internal/agents"
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
@@ -13,6 +15,13 @@ import (
 	"github.com/zendev-sh/goai/provider/openai"
 	"go.uber.org/zap"
 )
+
+// generationTimeout bounds one full pipeline run — several LLM calls plus
+// two Judge0 submissions polled to completion. Without it, a submission
+// stuck in Judge0's queue (or an LLM call that never returns) hangs the
+// generator forever: each individual HTTP request has its own timeout, but
+// nothing previously bounded the loop of requests as a whole.
+const generationTimeout = 15 * time.Minute
 
 func main() {
 	logger, err := logging.Init()
@@ -33,7 +42,10 @@ func main() {
 		zap.String("difficulty", string(seed.Difficulty)),
 	)
 
-	files, harnessResult, err := agents.GeneratePipeline(context.Background(), model, judge0Client, seed)
+	ctx, cancel := context.WithTimeout(context.Background(), generationTimeout)
+	defer cancel()
+
+	files, harnessResult, err := agents.GeneratePipeline(ctx, model, judge0Client, seed)
 	if err != nil {
 		zap.L().Fatal("generation pipeline failed", zap.Error(err))
 	}

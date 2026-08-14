@@ -68,7 +68,10 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
-	mergedFiles := mergeFiles(referenceFiles, transformResult.Files, testSuiteResult.Files)
+	mergedFiles, err := mergeFiles(referenceFiles, transformResult.Files, testSuiteResult.Files)
+	if err != nil {
+		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+	}
 
 	harnessResult, err := qa.RunHarness(ctx, judge0Client, mergedFiles, transformResult.ChangedMethods, testSuiteResult.MethodTests)
 	if err != nil {
@@ -102,7 +105,15 @@ func validateMethodAlignment(changedMethods []string, methodTests map[string][]s
 // appended (see GenerateTransform/GenerateTestSuite) — only the new,
 // branch-specific files are pulled out here, so the reference/spec files
 // don't end up duplicated in the merged result.
-func mergeFiles(referenceFiles, transformFiles, testSuiteFiles []problems.ProblemFile) []problems.ProblemFile {
+//
+// Every file's Path came from an LLM call, so it's validated here — the one
+// place every downstream consumer (the QA harness's Judge0 zip, the rejected-
+// generation debug dump) draws its files from — rather than trusting each
+// consumer to check it independently.
+//
+// Signals:
+//   - Any file's Path is empty, absolute, or escapes its base via ".." → error.
+func mergeFiles(referenceFiles, transformFiles, testSuiteFiles []problems.ProblemFile) ([]problems.ProblemFile, error) {
 	merged := cloneFiles(referenceFiles)
 	for _, f := range transformFiles {
 		if f.Role == problems.RoleStarter {
@@ -114,7 +125,14 @@ func mergeFiles(referenceFiles, transformFiles, testSuiteFiles []problems.Proble
 			merged = append(merged, f)
 		}
 	}
-	return merged
+
+	for _, f := range merged {
+		if !problems.ValidPath(f.Path) {
+			return nil, fmt.Errorf("file with role %q has an unsafe path: %q", f.Role, f.Path)
+		}
+	}
+
+	return merged, nil
 }
 
 // cloneFiles returns an independent copy of files, safe to hand to a

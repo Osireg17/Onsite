@@ -222,7 +222,10 @@ func TestMergeFiles(t *testing.T) {
 		Path: "test_main.py", Content: "assert True\n", Role: problems.RoleTest,
 	})
 
-	merged := mergeFiles(referenceFiles, transformFiles, testSuiteFiles)
+	merged, err := mergeFiles(referenceFiles, transformFiles, testSuiteFiles)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
 
 	if len(merged) != 4 {
 		t.Fatalf("expected 4 files (2 reference + 1 starter + 1 test), got %d", len(merged))
@@ -249,10 +252,30 @@ func TestMergeFiles_HandlesBranchesWithNoNewFiles(t *testing.T) {
 		{Path: "main.py", Content: "pass", Role: problems.RoleSource},
 	}
 
-	merged := mergeFiles(referenceFiles, referenceFiles, referenceFiles)
+	merged, err := mergeFiles(referenceFiles, referenceFiles, referenceFiles)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
 
 	if len(merged) != 1 {
 		t.Fatalf("expected a merge with no new files from either branch to return just the reference files, got %d", len(merged))
+	}
+}
+
+func TestMergeFiles_RejectsUnsafePath(t *testing.T) {
+	referenceFiles := []problems.ProblemFile{
+		{Path: "main.py", Content: "pass", Role: problems.RoleSource},
+	}
+	testSuiteFiles := append(cloneFiles(referenceFiles), problems.ProblemFile{
+		Path: "../../etc/passwd", Content: "malicious", Role: problems.RoleTest,
+	})
+
+	_, err := mergeFiles(referenceFiles, referenceFiles, testSuiteFiles)
+	if err == nil {
+		t.Fatal("expected an error for a path escaping its base directory, got nil")
+	}
+	if !strings.Contains(err.Error(), "unsafe path") {
+		t.Fatalf("expected error to identify the unsafe path, got: %v", err)
 	}
 }
 

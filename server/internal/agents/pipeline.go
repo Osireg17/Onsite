@@ -3,55 +3,97 @@ package agents
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 
 	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/problems"
+	"github.com/osiobomighie/onsite/server/internal/qa"
 	"github.com/zendev-sh/goai/provider"
 )
 
 // GeneratePipeline runs the full content-generation pipeline for one sampled
 // seed: a reference implementation, followed by transform and test-suite
-// generation. Transform and test-suite both depend only on the reference
-// output — neither reads the other's — so they run concurrently.
+// generation (concurrent — both depend only on the reference output, not on
+// each other), followed by the QA harness gate.
 //
 // Side effects:
-//   - None. Files are returned in memory only; nothing is persisted.
+//   - Calls out to judge0Client while running the QA harness gate. No files
+//     are persisted anywhere; everything else is in memory only.
 //
 // Signals:
-//   - Any error from GenerateReference, GenerateTransform, or
-//     GenerateTestSuite is wrapped with which stage failed and returned.
-func GeneratePipeline(ctx context.Context, model provider.LanguageModel, seed generation.SeedParams) ([]problems.ProblemFile, error) {
+//   - Any error from GenerateReference, GenerateTransform, GenerateTestSuite,
+//     or qa.RunHarness (Judge0/infra failures, not gate failures) is wrapped
+//     with which stage failed and returned.
+//   - Transform's self-reported changed method(s) not matching a key in
+//     test-suite's method_tests mapping → error, before the harness ever
+//     runs — the harness cannot verify a starter's failures against a
+//     mapping that doesn't cover them.
+//   - A failed QA gate (reference fails a test, starter crashes, starter
+//     fails the wrong tests) is reported in the returned qa.Result, not as
+//     an error.
+func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0Client *judge0.Client, seed generation.SeedParams) ([]problems.ProblemFile, qa.Result, error) {
 	referenceFiles, err := GenerateReference(ctx, model, seed)
 	if err != nil {
-		return nil, fmt.Errorf("agents: reference implementation generation failed: %w", err)
+		return nil, qa.Result{}, fmt.Errorf("agents: reference implementation generation failed: %w", err)
 	}
 
 	var (
-		transformFiles, testSuiteFiles []problems.ProblemFile
-		transformErr, testSuiteErr     error
-		wg                             sync.WaitGroup
+		transformResult            TransformResult
+		testSuiteResult            TestSuiteResult
+		transformErr, testSuiteErr error
+		wg                         sync.WaitGroup
 	)
 
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		transformFiles, transformErr = GenerateTransform(ctx, model, cloneFiles(referenceFiles), seed.TaskTypes)
+		transformResult, transformErr = GenerateTransform(ctx, model, cloneFiles(referenceFiles), seed.TaskTypes)
 	}()
 	go func() {
 		defer wg.Done()
-		testSuiteFiles, testSuiteErr = GenerateTestSuite(ctx, model, cloneFiles(referenceFiles))
+		testSuiteResult, testSuiteErr = GenerateTestSuite(ctx, model, cloneFiles(referenceFiles))
 	}()
 	wg.Wait()
 
 	if transformErr != nil {
-		return nil, fmt.Errorf("agents: transform generation failed: %w", transformErr)
+		return nil, qa.Result{}, fmt.Errorf("agents: transform generation failed: %w", transformErr)
 	}
 	if testSuiteErr != nil {
-		return nil, fmt.Errorf("agents: test suite generation failed: %w", testSuiteErr)
+		return nil, qa.Result{}, fmt.Errorf("agents: test suite generation failed: %w", testSuiteErr)
 	}
 
-	return mergeFiles(referenceFiles, transformFiles, testSuiteFiles), nil
+	if err := validateMethodAlignment(transformResult.ChangedMethods, testSuiteResult.MethodTests); err != nil {
+		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+	}
+
+	mergedFiles := mergeFiles(referenceFiles, transformResult.Files, testSuiteResult.Files)
+
+	harnessResult, err := qa.RunHarness(ctx, judge0Client, mergedFiles, transformResult.ChangedMethods, testSuiteResult.MethodTests)
+	if err != nil {
+		return nil, qa.Result{}, fmt.Errorf("agents: QA harness failed: %w", err)
+	}
+
+	return mergedFiles, harnessResult, nil
+}
+
+// validateMethodAlignment checks that every method the transform agent
+// reported changing is a key test-suite's method_tests mapping — the two
+// come from separate model calls that never see each other's output, so
+// they can disagree.
+func validateMethodAlignment(changedMethods []string, methodTests map[string][]string) error {
+	var unaligned []string
+	for _, m := range changedMethods {
+		if _, ok := methodTests[m]; !ok {
+			unaligned = append(unaligned, m)
+		}
+	}
+	if len(unaligned) == 0 {
+		return nil
+	}
+	sort.Strings(unaligned)
+	return fmt.Errorf("transform's changed method(s) %v are not present in the test suite's method_tests mapping", unaligned)
 }
 
 // mergeFiles combines the reference implementation's own files with the new

@@ -2,12 +2,55 @@ package agents
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/zendev-sh/goai"
 )
+
+// pipelinePassingOutput and pipelineFailingOutput are the QA harness's
+// stdouts for the reference run (must pass) and the starter run (must fail
+// test_add, since that's the only changed method) respectively.
+const pipelinePassingOutput = "PASS test_main.py::test_add\n"
+const pipelineFailingOutput = "FAIL test_main.py::test_add\n"
+
+// newFakePipelineJudge0 returns a Client backed by an httptest server that
+// answers every submission immediately (status Accepted) with stdouts in
+// order, one per Run call — the first for the reference run, the second for
+// the starter run.
+func newFakePipelineJudge0(t *testing.T, stdouts ...string) *judge0.Client {
+	t.Helper()
+	var call int
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"token": "tok"})
+			return
+		}
+
+		stdout := ""
+		if call < len(stdouts) {
+			stdout = stdouts[call]
+		}
+		call++
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": map[string]any{"id": 3, "description": "Accepted"},
+			"stdout": base64.StdEncoding.EncodeToString([]byte(stdout)),
+		})
+	}))
+	t.Cleanup(server.Close)
+
+	return judge0.NewClient(server.URL, "test-key")
+}
 
 const pipelineReferenceJSON = `{"files":[
 	{"path":"main.py","content":"def add(a, b):\n    return a + b\n","role":"source"},
@@ -16,11 +59,11 @@ const pipelineReferenceJSON = `{"files":[
 
 const pipelineTransformJSON = `{"sufficient":true,"files":[
 	{"path":"main.py","content":"def add(a, b):\n    return a - b\n","role":"starter"}
-]}`
+],"changed_methods":["add"]}`
 
 const pipelineTestSuiteJSON = `{"files":[
 	{"path":"test_main.py","content":"from main import add\n\ndef test_add():\n    assert add(1, 2) == 3\n","role":"test"}
-]}`
+],"method_tests":{"add":["test_main.py::test_add"]}}`
 
 func TestGeneratePipeline_SucceedsFirstTry(t *testing.T) {
 	model := &fakeModel{
@@ -29,9 +72,14 @@ func TestGeneratePipeline_SucceedsFirstTry(t *testing.T) {
 		testSuiteResponses: []string{pipelineTestSuiteJSON},
 	}
 
-	files, err := GeneratePipeline(context.Background(), model, testSeed)
+	judge0Client := newFakePipelineJudge0(t, pipelinePassingOutput, pipelineFailingOutput)
+
+	files, harnessResult, err := GeneratePipeline(context.Background(), model, judge0Client, testSeed)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
+	}
+	if !harnessResult.Passed {
+		t.Fatalf("expected the QA harness gate to pass, got Reasons: %v", harnessResult.Reasons)
 	}
 	if len(files) != 4 {
 		t.Fatalf("expected 4 files (source + spec + starter + test), got %d", len(files))
@@ -58,7 +106,7 @@ func TestGeneratePipeline_PropagatesReferenceError(t *testing.T) {
 		apiErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},
 	}
 
-	_, err := GeneratePipeline(context.Background(), model, testSeed)
+	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -74,7 +122,7 @@ func TestGeneratePipeline_PropagatesTransformError(t *testing.T) {
 		testSuiteResponses: []string{pipelineTestSuiteJSON},
 	}
 
-	_, err := GeneratePipeline(context.Background(), model, testSeed)
+	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -90,12 +138,75 @@ func TestGeneratePipeline_PropagatesTestSuiteError(t *testing.T) {
 		testSuiteResponses: []string{`{"files":[]}`},
 	}
 
-	_, err := GeneratePipeline(context.Background(), model, testSeed)
+	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 	if !strings.Contains(err.Error(), "test suite generation failed") {
 		t.Fatalf("expected the error to be wrapped with the failing stage, got %q", err.Error())
+	}
+}
+
+func TestGeneratePipeline_PropagatesAlignmentError(t *testing.T) {
+	// transform reports changing "subtract", but the test suite's
+	// method_tests mapping only knows about "add" — the two model calls
+	// disagree, and the harness has nothing to verify "subtract" against.
+	misalignedTransformJSON := `{"sufficient":true,"files":[
+		{"path":"main.py","content":"def add(a, b):\n    return a - b\n","role":"starter"}
+	],"changed_methods":["subtract"]}`
+
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON},
+		transformResponses: []string{misalignedTransformJSON},
+		testSuiteResponses: []string{pipelineTestSuiteJSON},
+	}
+
+	// judge0Client is nil deliberately: if the alignment check failed to
+	// short-circuit before the harness call, RunHarness would panic on a
+	// nil client rather than this test silently passing.
+	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if !strings.Contains(err.Error(), "not present in the test suite's method_tests mapping") {
+		t.Fatalf("expected an alignment error, got %q", err.Error())
+	}
+}
+
+func TestValidateMethodAlignment(t *testing.T) {
+	tests := []struct {
+		name           string
+		changedMethods []string
+		methodTests    map[string][]string
+		wantErr        bool
+	}{
+		{
+			name:           "aligned",
+			changedMethods: []string{"add"},
+			methodTests:    map[string][]string{"add": {"test_main.py::test_add"}},
+			wantErr:        false,
+		},
+		{
+			name:           "changed method missing from mapping",
+			changedMethods: []string{"subtract"},
+			methodTests:    map[string][]string{"add": {"test_main.py::test_add"}},
+			wantErr:        true,
+		},
+		{
+			name:           "no changed methods reported",
+			changedMethods: nil,
+			methodTests:    map[string][]string{"add": {"test_main.py::test_add"}},
+			wantErr:        false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateMethodAlignment(tt.changedMethods, tt.methodTests)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateMethodAlignment() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
 	}
 }
 

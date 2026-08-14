@@ -19,17 +19,20 @@ var transformInputFiles = []problems.ProblemFile{
 const validTransformJSON = `{"sufficient":true,"files":[
 	{"path":"main.py","content":"def add(a, b):\n    return a - b\n","role":"starter"},
 	{"path":"helpers.py","content":"def double(x):\n    return x * 2\n","role":"starter"}
-]}`
+],"changed_methods":["add"]}`
 
 func TestGenerateTransform_SucceedsFirstTry(t *testing.T) {
 	model := &fakeModel{responses: []string{validTransformJSON}}
 
-	files, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(files) != 5 {
-		t.Fatalf("expected 5 files (3 input + 2 starter), got %d", len(files))
+	if len(result.Files) != 5 {
+		t.Fatalf("expected 5 files (3 input + 2 starter), got %d", len(result.Files))
+	}
+	if len(result.ChangedMethods) != 1 || result.ChangedMethods[0] != "add" {
+		t.Fatalf("expected changed methods [add], got %v", result.ChangedMethods)
 	}
 	if len(model.prompts) != 1 {
 		t.Fatalf("expected exactly 1 call, got %d", len(model.prompts))
@@ -52,12 +55,12 @@ func TestGenerateTransform_RetriesOnInsufficientSelfReport(t *testing.T) {
 
 	model := &fakeModel{responses: []string{insufficientJSON, validTransformJSON}}
 
-	files, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFixStubCompletionFeatureExtension)
+	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
-	if len(files) != 5 {
-		t.Fatalf("expected 5 files, got %d", len(files))
+	if len(result.Files) != 5 {
+		t.Fatalf("expected 5 files, got %d", len(result.Files))
 	}
 	if len(model.prompts) != 2 {
 		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
@@ -134,12 +137,12 @@ func TestGenerateTransform_RetriesOnMissingStarterFile(t *testing.T) {
 
 	model := &fakeModel{responses: []string{missingOneJSON, validTransformJSON}}
 
-	files, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
-	if len(files) != 5 {
-		t.Fatalf("expected 5 files, got %d", len(files))
+	if len(result.Files) != 5 {
+		t.Fatalf("expected 5 files, got %d", len(result.Files))
 	}
 	if len(model.prompts) != 2 {
 		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
@@ -214,26 +217,28 @@ func TestGenerateTransform_PropagatesGenerateStructuredErrorImmediately(t *testi
 func TestValidateTransformShape(t *testing.T) {
 	sourcePaths := []string{"main.py", "helpers.py"}
 
+	validFiles := []problems.ProblemFile{
+		{Path: "main.py", Content: "pass", Role: problems.RoleStarter},
+		{Path: "helpers.py", Content: "pass", Role: problems.RoleStarter},
+	}
+
 	tests := []struct {
-		name    string
-		result  transformOutput
-		wantErr bool
+		name      string
+		result    transformOutput
+		taskTypes generation.TaskTypes
+		wantErr   bool
 	}{
 		{
-			name: "valid shape",
-			result: transformOutput{
-				Sufficient: true,
-				Files: []problems.ProblemFile{
-					{Path: "main.py", Content: "pass", Role: problems.RoleStarter},
-					{Path: "helpers.py", Content: "pass", Role: problems.RoleStarter},
-				},
-			},
-			wantErr: false,
+			name:      "valid shape",
+			result:    transformOutput{Sufficient: true, Files: validFiles, ChangedMethods: []string{"add"}},
+			taskTypes: generation.TaskBugFix,
+			wantErr:   false,
 		},
 		{
-			name:    "insufficient self-report",
-			result:  transformOutput{Sufficient: false, Files: nil},
-			wantErr: true,
+			name:      "insufficient self-report",
+			result:    transformOutput{Sufficient: false, Files: nil},
+			taskTypes: generation.TaskBugFix,
+			wantErr:   true,
 		},
 		{
 			name: "non-starter role",
@@ -243,8 +248,10 @@ func TestValidateTransformShape(t *testing.T) {
 					{Path: "main.py", Content: "pass", Role: problems.RoleSource},
 					{Path: "helpers.py", Content: "pass", Role: problems.RoleStarter},
 				},
+				ChangedMethods: []string{"add"},
 			},
-			wantErr: true,
+			taskTypes: generation.TaskBugFix,
+			wantErr:   true,
 		},
 		{
 			name: "unknown path",
@@ -254,8 +261,10 @@ func TestValidateTransformShape(t *testing.T) {
 					{Path: "main.py", Content: "pass", Role: problems.RoleStarter},
 					{Path: "extra.py", Content: "pass", Role: problems.RoleStarter},
 				},
+				ChangedMethods: []string{"add"},
 			},
-			wantErr: true,
+			taskTypes: generation.TaskBugFix,
+			wantErr:   true,
 		},
 		{
 			name: "duplicate path",
@@ -265,8 +274,10 @@ func TestValidateTransformShape(t *testing.T) {
 					{Path: "main.py", Content: "pass", Role: problems.RoleStarter},
 					{Path: "main.py", Content: "pass", Role: problems.RoleStarter},
 				},
+				ChangedMethods: []string{"add"},
 			},
-			wantErr: true,
+			taskTypes: generation.TaskBugFix,
+			wantErr:   true,
 		},
 		{
 			name: "missing counterpart",
@@ -275,14 +286,34 @@ func TestValidateTransformShape(t *testing.T) {
 				Files: []problems.ProblemFile{
 					{Path: "main.py", Content: "pass", Role: problems.RoleStarter},
 				},
+				ChangedMethods: []string{"add"},
 			},
-			wantErr: true,
+			taskTypes: generation.TaskBugFix,
+			wantErr:   true,
+		},
+		{
+			name:      "wrong changed method count for task types",
+			result:    transformOutput{Sufficient: true, Files: validFiles, ChangedMethods: []string{"add"}},
+			taskTypes: generation.TaskBugFixStubCompletion,
+			wantErr:   true,
+		},
+		{
+			name:      "empty changed method name",
+			result:    transformOutput{Sufficient: true, Files: validFiles, ChangedMethods: []string{""}},
+			taskTypes: generation.TaskBugFix,
+			wantErr:   true,
+		},
+		{
+			name:      "duplicate changed method name",
+			result:    transformOutput{Sufficient: true, Files: validFiles, ChangedMethods: []string{"add", "add"}},
+			taskTypes: generation.TaskBugFixStubCompletion,
+			wantErr:   true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateTransformShape(tt.result, sourcePaths)
+			err := validateTransformShape(tt.result, sourcePaths, tt.taskTypes)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("validateTransformShape() error = %v, wantErr %v", err, tt.wantErr)
 			}

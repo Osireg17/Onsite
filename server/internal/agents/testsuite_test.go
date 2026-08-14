@@ -16,17 +16,20 @@ var testSuiteInputFiles = []problems.ProblemFile{
 
 const validTestSuiteJSON = `{"files":[
 	{"path":"test_main.py","content":"from main import add\n\ndef test_add():\n    assert add(1, 2) == 3\n","role":"test"}
-]}`
+],"method_tests":{"add":["test_main.py::test_add"]}}`
 
 func TestGenerateTestSuite_SucceedsFirstTry(t *testing.T) {
 	model := &fakeModel{responses: []string{validTestSuiteJSON}}
 
-	files, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(files) != 3 {
-		t.Fatalf("expected 3 files (2 input + 1 test), got %d", len(files))
+	if len(result.Files) != 3 {
+		t.Fatalf("expected 3 files (2 input + 1 test), got %d", len(result.Files))
+	}
+	if len(result.MethodTests) != 1 || result.MethodTests["add"][0] != "test_main.py::test_add" {
+		t.Fatalf("expected method_tests {add: [test_main.py::test_add]}, got %v", result.MethodTests)
 	}
 	if len(model.prompts) != 1 {
 		t.Fatalf("expected exactly 1 call, got %d", len(model.prompts))
@@ -49,12 +52,12 @@ func TestGenerateTestSuite_RetriesOnMissingTestFile(t *testing.T) {
 
 	model := &fakeModel{responses: []string{noTestJSON, validTestSuiteJSON}}
 
-	files, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
-	if len(files) != 3 {
-		t.Fatalf("expected 3 files, got %d", len(files))
+	if len(result.Files) != 3 {
+		t.Fatalf("expected 3 files, got %d", len(result.Files))
 	}
 	if len(model.prompts) != 2 {
 		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
@@ -106,13 +109,13 @@ func TestGenerateTestSuite_RetriesOnNonTestRoleInResponse(t *testing.T) {
 
 	model := &fakeModel{responses: []string{extraSourceJSON, validTestSuiteJSON}}
 
-	files, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
-	for _, f := range files {
+	for _, f := range result.Files {
 		if f.Path == "helpers.py" {
-			t.Fatalf("expected the smuggled non-test file to be rejected, not appended: %#v", files)
+			t.Fatalf("expected the smuggled non-test file to be rejected, not appended: %#v", result.Files)
 		}
 	}
 	if len(model.prompts) != 2 {
@@ -191,50 +194,107 @@ func TestValidateTestShape(t *testing.T) {
 		{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
 	}
 
+	validMethodTests := map[string][]string{"add": {"test_main.py::test_add"}}
+
 	tests := []struct {
-		name     string
-		newFiles []problems.ProblemFile
-		wantErr  bool
+		name    string
+		result  testSuiteOutput
+		wantErr bool
 	}{
 		{
 			name: "valid shape",
-			newFiles: []problems.ProblemFile{
-				{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+				},
+				MethodTests: validMethodTests,
 			},
 			wantErr: false,
 		},
 		{
-			name:     "no files",
-			newFiles: nil,
-			wantErr:  true,
+			name:    "no files",
+			result:  testSuiteOutput{Files: nil, MethodTests: validMethodTests},
+			wantErr: true,
 		},
 		{
 			name: "no test file",
-			newFiles: []problems.ProblemFile{
-				{Path: "helpers.py", Content: "pass", Role: problems.RoleSource},
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "helpers.py", Content: "pass", Role: problems.RoleSource},
+				},
+				MethodTests: validMethodTests,
 			},
 			wantErr: true,
 		},
 		{
 			name: "non-test role smuggled alongside a valid test file",
-			newFiles: []problems.ProblemFile{
-				{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
-				{Path: "helpers.py", Content: "pass", Role: problems.RoleSource},
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+					{Path: "helpers.py", Content: "pass", Role: problems.RoleSource},
+				},
+				MethodTests: validMethodTests,
 			},
 			wantErr: true,
 		},
 		{
 			name: "collides with existing file",
-			newFiles: []problems.ProblemFile{
-				{Path: "main.py", Content: "pass", Role: problems.RoleTest},
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "main.py", Content: "pass", Role: problems.RoleTest},
+				},
+				MethodTests: validMethodTests,
 			},
 			wantErr: true,
 		},
 		{
 			name: "duplicate paths among new files",
-			newFiles: []problems.ProblemFile{
-				{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
-				{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+				},
+				MethodTests: validMethodTests,
+			},
+			wantErr: true,
+		},
+		{
+			name: "empty method_tests",
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+				},
+				MethodTests: nil,
+			},
+			wantErr: true,
+		},
+		{
+			name: "method_tests entry with no tests",
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+				},
+				MethodTests: map[string][]string{"add": {}},
+			},
+			wantErr: true,
+		},
+		{
+			name: "malformed test identifier missing ::",
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+				},
+				MethodTests: map[string][]string{"add": {"test_main.py.test_add"}},
+			},
+			wantErr: true,
+		},
+		{
+			name: "test identifier references a file that was not returned",
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+				},
+				MethodTests: map[string][]string{"add": {"test_other.py::test_add"}},
 			},
 			wantErr: true,
 		},
@@ -242,7 +302,7 @@ func TestValidateTestShape(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateTestShape(tt.newFiles, existing)
+			err := validateTestShape(tt.result, existing)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("validateTestShape() error = %v, wantErr %v", err, tt.wantErr)
 			}

@@ -32,9 +32,21 @@ const maxTransformShapeRetries = 3
 // response into. Sufficient mirrors consistencyOutput's self-report pattern:
 // the model grades its own ability to satisfy the shape rules, since this
 // codebase has no Python AST parser to verify function counts structurally.
+// ChangedMethods is the same self-report pattern applied to which functions
+// were touched, so the QA harness can later verify starter code fails the
+// right tests without diffing or parsing Python itself.
 type transformOutput struct {
-	Sufficient bool                   `json:"sufficient"`
-	Files      []problems.ProblemFile `json:"files"`
+	Sufficient     bool                   `json:"sufficient"`
+	Files          []problems.ProblemFile `json:"files"`
+	ChangedMethods []string               `json:"changed_methods"`
+}
+
+// TransformResult is GenerateTransform's return value: the full file set
+// (reference files plus new starter counterparts) alongside the name of
+// every function the transform touched.
+type TransformResult struct {
+	Files          []problems.ProblemFile
+	ChangedMethods []string
 }
 
 // GenerateTransform produces candidate-facing starter code from a reference
@@ -48,9 +60,11 @@ type transformOutput struct {
 //     file and exactly one problems.RoleSpec file.
 //
 // Constraints:
-//   - Returned files are files with a new problems.RoleStarter counterpart
+//   - Returned Files are files with a new problems.RoleStarter counterpart
 //     appended for every problems.RoleSource file — content identical to the
 //     source for untouched files, transformed for the targeted ones.
+//   - Returned ChangedMethods has exactly one entry per part of taskTypes,
+//     naming the function that part's treatment was applied to.
 //
 // Side effects:
 //   - None. Files are returned in memory only; nothing is persisted.
@@ -63,10 +77,10 @@ type transformOutput struct {
 //     error.
 //   - Any error from generation.GenerateStructured (decode exhaustion,
 //     invalid API key, provider error, cancelled context) is returned as-is.
-func GenerateTransform(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile, taskTypes generation.TaskTypes) ([]problems.ProblemFile, error) {
+func GenerateTransform(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile, taskTypes generation.TaskTypes) (TransformResult, error) {
 	basePrompt, sourcePaths, err := buildTransformPrompt(files, taskTypes)
 	if err != nil {
-		return nil, err
+		return TransformResult{}, err
 	}
 	currentPrompt := basePrompt
 
@@ -86,10 +100,10 @@ func GenerateTransform(ctx context.Context, model provider.LanguageModel, files 
 	for attempt := 1; attempt <= maxTransformShapeRetries; attempt++ {
 		result, err := generation.GenerateStructured[transformOutput](ctx, model, currentPrompt, system, tracing)
 		if err != nil {
-			return nil, err
+			return TransformResult{}, err
 		}
 
-		if shapeErr := validateTransformShape(result, sourcePaths); shapeErr != nil {
+		if shapeErr := validateTransformShape(result, sourcePaths, taskTypes); shapeErr != nil {
 			zap.L().Warn("agents: transform response failed shape validation",
 				zap.Int("attempt", attempt),
 				zap.Int("max_attempts", maxTransformShapeRetries),
@@ -99,10 +113,13 @@ func GenerateTransform(ctx context.Context, model provider.LanguageModel, files 
 			continue
 		}
 
-		return append(files, result.Files...), nil
+		return TransformResult{
+			Files:          append(files, result.Files...),
+			ChangedMethods: result.ChangedMethods,
+		}, nil
 	}
 
-	return nil, fmt.Errorf("agents: gave up producing a valid transform after %d attempts", maxTransformShapeRetries)
+	return TransformResult{}, fmt.Errorf("agents: gave up producing a valid transform after %d attempts", maxTransformShapeRetries)
 }
 
 // buildTransformPrompt describes the reference implementation to transform
@@ -151,11 +168,12 @@ func buildTransformPrompt(files []problems.ProblemFile, taskTypes generation.Tas
 
 // validateTransformShape checks structural rules a schema-valid response can
 // still violate: the model reported it could cleanly apply every part of the
-// requested task-type combination, every returned file has role starter, and
-// the returned path set exactly matches the reference implementation's
-// source file paths — one starter counterpart per source file, no more, no
-// fewer, no duplicates.
-func validateTransformShape(result transformOutput, sourcePaths []string) error {
+// requested task-type combination, every returned file has role starter, the
+// returned path set exactly matches the reference implementation's source
+// file paths — one starter counterpart per source file, no more, no fewer,
+// no duplicates — and changed_methods has exactly one distinct entry per
+// part of taskTypes.
+func validateTransformShape(result transformOutput, sourcePaths []string, taskTypes generation.TaskTypes) error {
 	if !result.Sufficient {
 		return fmt.Errorf("model reported the reference implementation does not have enough distinct functions to apply every part of the requested task-type combination")
 	}
@@ -181,6 +199,21 @@ func validateTransformShape(result transformOutput, sourcePaths []string) error 
 
 	if len(seenPaths) != len(expectedPaths) {
 		return fmt.Errorf("expected a starter counterpart for all %d source files, got %d", len(expectedPaths), len(seenPaths))
+	}
+
+	expectedMethodCount := len(strings.Split(string(taskTypes), "+"))
+	seenMethods := make(map[string]bool, len(result.ChangedMethods))
+	for _, m := range result.ChangedMethods {
+		if m == "" {
+			return fmt.Errorf("changed_methods contains an empty method name")
+		}
+		if seenMethods[m] {
+			return fmt.Errorf("changed_methods contains duplicate method name %q", m)
+		}
+		seenMethods[m] = true
+	}
+	if len(seenMethods) != expectedMethodCount {
+		return fmt.Errorf("expected %d changed method(s) reported for task types %q, got %d", expectedMethodCount, taskTypes, len(seenMethods))
 	}
 
 	return nil

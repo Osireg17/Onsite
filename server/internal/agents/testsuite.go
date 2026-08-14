@@ -27,9 +27,21 @@ var testSuiteAgentSystemPrompt string
 const maxTestShapeRetries = 3
 
 // testSuiteOutput is the schema GenerateStructured decodes the model's
-// response into.
+// response into. MethodTests is a self-report, the same pattern as
+// transformOutput's ChangedMethods: one entry per spec-documented function,
+// mapping it to the "path::test_name" identifiers of every test that
+// exercises it, so the QA harness can later verify starter code fails the
+// right tests without parsing Python itself.
 type testSuiteOutput struct {
-	Files []problems.ProblemFile `json:"files"`
+	Files       []problems.ProblemFile `json:"files"`
+	MethodTests map[string][]string    `json:"method_tests"`
+}
+
+// TestSuiteResult is GenerateTestSuite's return value: the full file set
+// (input files plus new test files) alongside the method-to-tests mapping.
+type TestSuiteResult struct {
+	Files       []problems.ProblemFile
+	MethodTests map[string][]string
 }
 
 // GenerateTestSuite writes a read-only Python test suite against the spec in
@@ -42,8 +54,10 @@ type testSuiteOutput struct {
 //     file and exactly one problems.RoleSpec file.
 //
 // Constraints:
-//   - Returned files are files with a new problems.RoleTest file (or files)
+//   - Returned Files are files with a new problems.RoleTest file (or files)
 //     appended, at least one, whose paths do not collide with any path in files.
+//   - Returned MethodTests maps every test identifier's file path to one of
+//     the new test files, in "path::test_name" form.
 //
 // Side effects:
 //   - None. Files are returned in memory only; nothing is persisted.
@@ -54,10 +68,10 @@ type testSuiteOutput struct {
 //     error.
 //   - Any error from generation.GenerateStructured (decode exhaustion,
 //     invalid API key, provider error, cancelled context) is returned as-is.
-func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile) ([]problems.ProblemFile, error) {
+func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile) (TestSuiteResult, error) {
 	basePrompt, err := buildTestSuitePrompt(files)
 	if err != nil {
-		return nil, err
+		return TestSuiteResult{}, err
 	}
 	currentPrompt := basePrompt
 
@@ -74,10 +88,10 @@ func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files 
 	for attempt := 1; attempt <= maxTestShapeRetries; attempt++ {
 		result, err := generation.GenerateStructured[testSuiteOutput](ctx, model, currentPrompt, system, tracing)
 		if err != nil {
-			return nil, err
+			return TestSuiteResult{}, err
 		}
 
-		if shapeErr := validateTestShape(result.Files, files); shapeErr != nil {
+		if shapeErr := validateTestShape(result, files); shapeErr != nil {
 			zap.L().Warn("agents: test suite response failed shape validation",
 				zap.Int("attempt", attempt),
 				zap.Int("max_attempts", maxTestShapeRetries),
@@ -87,10 +101,13 @@ func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files 
 			continue
 		}
 
-		return append(files, result.Files...), nil
+		return TestSuiteResult{
+			Files:       append(files, result.Files...),
+			MethodTests: result.MethodTests,
+		}, nil
 	}
 
-	return nil, fmt.Errorf("agents: gave up producing a valid test suite after %d attempts", maxTestShapeRetries)
+	return TestSuiteResult{}, fmt.Errorf("agents: gave up producing a valid test suite after %d attempts", maxTestShapeRetries)
 }
 
 // buildTestSuitePrompt describes the spec-under-test and the paths of the
@@ -135,17 +152,18 @@ func buildTestSuitePrompt(files []problems.ProblemFile) (string, error) {
 
 // validateTestShape checks structural rules that a schema-valid response can
 // still violate: at least one test file, no duplicate paths among the new
-// files, and no path collision with the existing files the test suite was
-// generated against.
-func validateTestShape(newFiles []problems.ProblemFile, existingFiles []problems.ProblemFile) error {
+// files, no path collision with the existing files the test suite was
+// generated against, and a method_tests mapping whose test identifiers all
+// reference one of the new test files.
+func validateTestShape(result testSuiteOutput, existingFiles []problems.ProblemFile) error {
 	existingPaths := make(map[string]bool, len(existingFiles))
 	for _, f := range existingFiles {
 		existingPaths[f.Path] = true
 	}
 
-	seenPaths := make(map[string]bool, len(newFiles))
+	seenPaths := make(map[string]bool, len(result.Files))
 
-	for _, f := range newFiles {
+	for _, f := range result.Files {
 		if f.Role != problems.RoleTest {
 			return fmt.Errorf("expected every file to have role %q, got %q for %q", problems.RoleTest, f.Role, f.Path)
 		}
@@ -158,8 +176,30 @@ func validateTestShape(newFiles []problems.ProblemFile, existingFiles []problems
 		seenPaths[f.Path] = true
 	}
 
-	if len(newFiles) == 0 {
+	if len(result.Files) == 0 {
 		return fmt.Errorf("expected at least one file with role %q, got none", problems.RoleTest)
+	}
+
+	if len(result.MethodTests) == 0 {
+		return fmt.Errorf("expected method_tests to map at least one method to its tests, got none")
+	}
+
+	for method, testIDs := range result.MethodTests {
+		if method == "" {
+			return fmt.Errorf("method_tests contains an empty method name")
+		}
+		if len(testIDs) == 0 {
+			return fmt.Errorf("method_tests entry for %q lists no tests", method)
+		}
+		for _, testID := range testIDs {
+			path, name, found := strings.Cut(testID, "::")
+			if !found || name == "" {
+				return fmt.Errorf("method_tests entry for %q has malformed test identifier %q, expected \"path::test_name\"", method, testID)
+			}
+			if !seenPaths[path] {
+				return fmt.Errorf("method_tests entry for %q references %q, which is not one of the returned test files", method, testID)
+			}
+		}
 	}
 
 	return nil

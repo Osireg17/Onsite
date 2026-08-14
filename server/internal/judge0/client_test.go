@@ -87,6 +87,25 @@ func TestClient_Run_ReturnsErrorOnMissingToken(t *testing.T) {
 	}
 }
 
+func TestClient_Run_ReturnsErrorOnInvalidBase64Output(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			writeJSON(t, w, createSubmissionResponse{Token: "tok-123"})
+			return
+		}
+		invalid := "not valid base64!!!"
+		writeJSON(t, w, submissionResponseFixture(3, "Accepted", &invalid, nil, nil))
+	})
+
+	_, err := client.Run(context.Background(), RunRequest{LanguageID: testLanguageID, SourceCode: "print(1)"}, Limits{CPUTimeSeconds: 5, MemoryKB: 128000})
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if !strings.Contains(err.Error(), "decoding stdout") {
+		t.Fatalf("expected error to identify the corrupted field, got: %v", err)
+	}
+}
+
 func TestClient_Run_ReturnsErrorOnPollFailure(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {

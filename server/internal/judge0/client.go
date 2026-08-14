@@ -26,6 +26,12 @@ const statusProcessing = 2
 
 const defaultPollInterval = 500 * time.Millisecond
 
+// defaultHTTPTimeout bounds each individual HTTP request (submission create,
+// each poll) so a stalled connection can't block Run forever when the
+// caller's context has no deadline. It is unrelated to how long a submission
+// itself takes to finish executing, since Run polls with a fresh request.
+const defaultHTTPTimeout = 30 * time.Second
+
 // Client is a Judge0 Shared Cloud REST API client, accessed via RapidAPI's
 // gateway (judge0-ce.p.rapidapi.com) rather than Judge0's own auth scheme.
 type Client struct {
@@ -50,7 +56,7 @@ func NewClient(baseURL, apiKey string) *Client {
 		baseURL:      baseURL,
 		apiKey:       apiKey,
 		rapidAPIHost: host,
-		httpClient:   &http.Client{},
+		httpClient:   &http.Client{Timeout: defaultHTTPTimeout},
 		pollInterval: defaultPollInterval,
 	}
 }
@@ -206,12 +212,25 @@ func (c *Client) getSubmission(ctx context.Context, token string) (Result, error
 		return Result{}, err
 	}
 
+	stdout, err := decodeBase64Field(decoded.Stdout)
+	if err != nil {
+		return Result{}, fmt.Errorf("decoding stdout: %w", err)
+	}
+	stderr, err := decodeBase64Field(decoded.Stderr)
+	if err != nil {
+		return Result{}, fmt.Errorf("decoding stderr: %w", err)
+	}
+	compileOutput, err := decodeBase64Field(decoded.CompileOutput)
+	if err != nil {
+		return Result{}, fmt.Errorf("decoding compile_output: %w", err)
+	}
+
 	return Result{
 		StatusID:          decoded.Status.ID,
 		StatusDescription: decoded.Status.Description,
-		Stdout:            decodeBase64Field(decoded.Stdout),
-		Stderr:            decodeBase64Field(decoded.Stderr),
-		CompileOutput:     decodeBase64Field(decoded.CompileOutput),
+		Stdout:            stdout,
+		Stderr:            stderr,
+		CompileOutput:     compileOutput,
 	}, nil
 }
 
@@ -250,13 +269,13 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]by
 	return respBody, nil
 }
 
-func decodeBase64Field(field *string) string {
+func decodeBase64Field(field *string) (string, error) {
 	if field == nil {
-		return ""
+		return "", nil
 	}
 	decoded, err := base64.StdEncoding.DecodeString(*field)
 	if err != nil {
-		return *field
+		return "", err
 	}
-	return string(decoded)
+	return string(decoded), nil
 }

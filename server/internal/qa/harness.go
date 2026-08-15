@@ -15,12 +15,45 @@ import (
 	"github.com/osiobomighie/onsite/server/internal/problems"
 )
 
+// Category classifies which pipeline stage a failed check implicates, so a
+// caller can route corrective feedback to that stage without parsing
+// Reasons' free text.
+type Category string
+
+const (
+	// CategoryTestCoverage means the test suite contains a test that isn't
+	// accounted for in its own method_tests mapping — a test-suite defect.
+	CategoryTestCoverage Category = "test_coverage"
+	// CategoryReferenceCrashed means the reference solution crashed before
+	// one or more expected tests could run (e.g. a syntax error) — a
+	// reference-implementation defect.
+	CategoryReferenceCrashed Category = "reference_crashed"
+	// CategoryReference means the reference solution ran but failed a test
+	// it must pass — a reference-implementation defect.
+	CategoryReference Category = "reference"
+	// CategoryStarterCrashed means the starter code crashed before one or
+	// more expected tests could run (e.g. a syntax error) — a transform
+	// defect.
+	CategoryStarterCrashed Category = "starter_crashed"
+	// CategoryStarterOverFailed means the starter code failed a test outside
+	// what the transform reported changing — a transform defect (an
+	// undisclosed side effect).
+	CategoryStarterOverFailed Category = "starter_over_failed"
+	// CategoryStarterUnderFailed means the starter code passed every test
+	// for a method the transform reported changing — a transform defect
+	// (the injected change isn't a real, test-visible defect).
+	CategoryStarterUnderFailed Category = "starter_under_failed"
+)
+
 // Result is the harness's verdict for one generated problem. Passed is the
-// gate decision; Reasons explains every way it failed, empty when Passed is
-// true.
+// gate decision. Reasons explains every way it failed, empty when Passed is
+// true. Categories is parallel to Reasons — Categories[i] classifies
+// Reasons[i] — since a single Result can carry reasons from more than one
+// check (see checkStarter).
 type Result struct {
-	Passed  bool
-	Reasons []string
+	Passed     bool
+	Reasons    []string
+	Categories []Category
 }
 
 // RunHarness executes the QA harness gate against files (the merged
@@ -83,9 +116,11 @@ func checkTestCoverage(outcomes map[string]bool, allTestIDs []string) (Result, b
 		}
 	}
 	if len(uncovered) > 0 {
-		return Result{Passed: false, Reasons: []string{
-			fmt.Sprintf("test suite contains %d test(s) not covered by method_tests: %s", len(uncovered), joinSorted(uncovered)),
-		}}, true
+		return Result{
+			Passed:     false,
+			Reasons:    []string{fmt.Sprintf("test suite contains %d test(s) not covered by method_tests: %s", len(uncovered), joinSorted(uncovered))},
+			Categories: []Category{CategoryTestCoverage},
+		}, true
 	}
 	return Result{}, false
 }
@@ -97,9 +132,11 @@ func checkTestCoverage(outcomes map[string]bool, allTestIDs []string) (Result, b
 // reasons.
 func checkReference(outcomes map[string]bool, allTestIDs []string) (Result, bool) {
 	if missing := missingIDs(allTestIDs, outcomes); len(missing) > 0 {
-		return Result{Passed: false, Reasons: []string{
-			fmt.Sprintf("reference solution crashed before %d expected test(s) could run: %s", len(missing), joinSorted(missing)),
-		}}, true
+		return Result{
+			Passed:     false,
+			Reasons:    []string{fmt.Sprintf("reference solution crashed before %d expected test(s) could run: %s", len(missing), joinSorted(missing))},
+			Categories: []Category{CategoryReferenceCrashed},
+		}, true
 	}
 
 	var failed []string
@@ -109,9 +146,11 @@ func checkReference(outcomes map[string]bool, allTestIDs []string) (Result, bool
 		}
 	}
 	if len(failed) > 0 {
-		return Result{Passed: false, Reasons: []string{
-			fmt.Sprintf("reference solution failed %d test(s) it must pass: %s", len(failed), joinSorted(failed)),
-		}}, true
+		return Result{
+			Passed:     false,
+			Reasons:    []string{fmt.Sprintf("reference solution failed %d test(s) it must pass: %s", len(failed), joinSorted(failed))},
+			Categories: []Category{CategoryReference},
+		}, true
 	}
 
 	return Result{}, false
@@ -127,9 +166,11 @@ func checkReference(outcomes map[string]bool, allTestIDs []string) (Result, bool
 // ids) from a wrong set of failures (present but mismatched).
 func checkStarter(outcomes map[string]bool, allTestIDs, changedMethods []string, methodTests map[string][]string) Result {
 	if missing := missingIDs(allTestIDs, outcomes); len(missing) > 0 {
-		return Result{Passed: false, Reasons: []string{
-			fmt.Sprintf("starter code crashed before %d expected test(s) could run: %s", len(missing), joinSorted(missing)),
-		}}
+		return Result{
+			Passed:     false,
+			Reasons:    []string{fmt.Sprintf("starter code crashed before %d expected test(s) could run: %s", len(missing), joinSorted(missing))},
+			Categories: []Category{CategoryStarterCrashed},
+		}
 	}
 
 	expected := toSet(testIDsFor(changedMethods, methodTests))
@@ -163,15 +204,18 @@ func checkStarter(outcomes map[string]bool, allTestIDs, changedMethods []string,
 	}
 
 	var reasons []string
+	var categories []Category
 	if len(overFailed) > 0 {
 		reasons = append(reasons, fmt.Sprintf("starter code failed %d unexpected test(s): %s", len(overFailed), joinSorted(overFailed)))
+		categories = append(categories, CategoryStarterOverFailed)
 	}
 	if len(underFailedMethods) > 0 {
 		sort.Strings(underFailedMethods)
 		reasons = append(reasons, fmt.Sprintf("starter code should have failed at least one test for changed method(s) %s, but passed all of them", strings.Join(underFailedMethods, ", ")))
+		categories = append(categories, CategoryStarterUnderFailed)
 	}
 	if len(reasons) > 0 {
-		return Result{Passed: false, Reasons: reasons}
+		return Result{Passed: false, Reasons: reasons, Categories: categories}
 	}
 
 	return Result{Passed: true}

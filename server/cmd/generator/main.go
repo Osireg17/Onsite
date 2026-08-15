@@ -32,7 +32,7 @@ func main() {
 
 	zap.L().Info("generator starting")
 
-	model := openai.Chat("gpt-5.6-luna")
+	model := openai.Chat("gpt-5.6-terra")
 	judge0Client := judge0.NewClient(os.Getenv("JUDGE0_BASE_URL"), os.Getenv("JUDGE0_API_KEY"))
 	seed := generation.Sample()
 

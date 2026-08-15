@@ -15,6 +15,25 @@ type testResult struct {
 	Summary string `json:"summary"`
 }
 
+func TestReasoningEffortForDifficulty(t *testing.T) {
+	tests := []struct {
+		difficulty Difficulty
+		want       string
+	}{
+		{DifficultyEasy, "low"},
+		{DifficultyMedium, "medium"},
+		{DifficultyHard, "high"},
+	}
+
+	for _, tt := range tests {
+		t.Run(string(tt.difficulty), func(t *testing.T) {
+			if got := ReasoningEffortForDifficulty(tt.difficulty); got != tt.want {
+				t.Fatalf("ReasoningEffortForDifficulty(%q) = %q, want %q", tt.difficulty, got, tt.want)
+			}
+		})
+	}
+}
+
 // fakeModel returns Text from responses in order, one per call. Extra calls
 // beyond len(responses) reuse the last response. If apiErr is set, every
 // call returns it instead of a response, simulating a rejected API key or

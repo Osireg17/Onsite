@@ -47,6 +47,21 @@ func TestGenerateTestSuite_SucceedsFirstTry(t *testing.T) {
 	}
 }
 
+func TestGenerateTestSuite_SetsHighReasoningEffort(t *testing.T) {
+	model := &fakeModel{responses: []string{validTestSuiteJSON}}
+
+	if _, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(model.providerOptions) == 0 {
+		t.Fatal("expected at least one call to capture provider options")
+	}
+	if got := model.providerOptions[0]["reasoning_effort"]; got != "high" {
+		t.Fatalf("expected reasoning_effort %q regardless of difficulty (test-suite has no difficulty input), got %q", "high", got)
+	}
+}
+
 func TestGenerateTestSuite_RetriesOnMissingTestFile(t *testing.T) {
 	noTestJSON := `{"files":[{"path":"helpers.py","content":"pass\n","role":"source"}]}`
 
@@ -64,6 +79,28 @@ func TestGenerateTestSuite_RetriesOnMissingTestFile(t *testing.T) {
 	}
 	if !strings.Contains(model.prompts[1], "did not satisfy the required shape") {
 		t.Fatalf("expected retry prompt to include shape-repair instructions, got %q", model.prompts[1])
+	}
+}
+
+func TestGenerateTestSuite_RetriesWhenMethodTestsOmitsGeneratedTest(t *testing.T) {
+	incompleteJSON := `{"files":[
+		{"path":"test_main.py","content":"def test_add():\n    pass\n\ndef test_add_default():\n    pass\n","role":"test"}
+	],"method_tests":{"add":["test_main.py::test_add"]}}`
+
+	model := &fakeModel{responses: []string{incompleteJSON, validTestSuiteJSON}}
+
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	if err != nil {
+		t.Fatalf("expected no error after mapping-repair retry, got %v", err)
+	}
+	if len(result.MethodTests["add"]) != 1 || result.MethodTests["add"][0] != "test_main.py::test_add" {
+		t.Fatalf("expected repaired method_tests mapping, got %v", result.MethodTests)
+	}
+	if len(model.prompts) != 2 {
+		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
+	}
+	if !strings.Contains(model.prompts[1], "does not cover generated test") {
+		t.Fatalf("expected retry prompt to identify the omitted generated test, got %q", model.prompts[1])
 	}
 }
 
@@ -205,7 +242,7 @@ func TestValidateTestShape(t *testing.T) {
 			name: "valid shape",
 			result: testSuiteOutput{
 				Files: []problems.ProblemFile{
-					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
+					{Path: "test_main.py", Content: "def test_add():\n    pass\n", Role: problems.RoleTest},
 				},
 				MethodTests: validMethodTests,
 			},
@@ -295,6 +332,26 @@ func TestValidateTestShape(t *testing.T) {
 					{Path: "test_main.py", Content: "pass", Role: problems.RoleTest},
 				},
 				MethodTests: map[string][]string{"add": {"test_other.py::test_add"}},
+			},
+			wantErr: true,
+		},
+		{
+			name: "generated test omitted from method_tests",
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "def test_add():\n    pass\n\ndef test_default():\n    pass\n", Role: problems.RoleTest},
+				},
+				MethodTests: map[string][]string{"add": {"test_main.py::test_add"}},
+			},
+			wantErr: true,
+		},
+		{
+			name: "method_tests references a nonexistent generated test",
+			result: testSuiteOutput{
+				Files: []problems.ProblemFile{
+					{Path: "test_main.py", Content: "def test_add():\n    pass\n", Role: problems.RoleTest},
+				},
+				MethodTests: map[string][]string{"add": {"test_main.py::test_missing"}},
 			},
 			wantErr: true,
 		},

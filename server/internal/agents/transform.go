@@ -77,8 +77,8 @@ type TransformResult struct {
 //     error.
 //   - Any error from generation.GenerateStructured (decode exhaustion,
 //     invalid API key, provider error, cancelled context) is returned as-is.
-func GenerateTransform(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile, taskTypes generation.TaskTypes) (TransformResult, error) {
-	basePrompt, sourcePaths, err := buildTransformPrompt(files, taskTypes)
+func GenerateTransform(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile, taskTypes generation.TaskTypes, difficulty generation.Difficulty) (TransformResult, error) {
+	basePrompt, sourcePaths, err := buildTransformPrompt(files, taskTypes, difficulty)
 	if err != nil {
 		return TransformResult{}, err
 	}
@@ -88,6 +88,7 @@ func GenerateTransform(ctx context.Context, model provider.LanguageModel, files 
 		langfuse.TraceName(transformAgentTraceName),
 		langfuse.Metadata(map[string]any{
 			"task_types": string(taskTypes),
+			"difficulty": string(difficulty),
 		}),
 		langfuse.Environment(logging.Environment()),
 		langfuse.OnFlushError(func(err error) {
@@ -96,9 +97,12 @@ func GenerateTransform(ctx context.Context, model provider.LanguageModel, files 
 	)
 
 	system := goai.WithSystem(transformAgentSystemPrompt)
+	effort := goai.WithProviderOptions(map[string]any{
+		"reasoning_effort": generation.ReasoningEffortForDifficulty(difficulty),
+	})
 
 	for attempt := 1; attempt <= maxTransformShapeRetries; attempt++ {
-		result, err := generation.GenerateStructured[transformOutput](ctx, model, currentPrompt, system, tracing)
+		result, err := generation.GenerateStructured[transformOutput](ctx, model, currentPrompt, system, tracing, effort)
 		if err != nil {
 			return TransformResult{}, err
 		}
@@ -122,13 +126,14 @@ func GenerateTransform(ctx context.Context, model provider.LanguageModel, files 
 	return TransformResult{}, fmt.Errorf("agents: gave up producing a valid transform after %d attempts", maxTransformShapeRetries)
 }
 
-// buildTransformPrompt describes the reference implementation to transform
-// and the task-type combination it must exercise. Unlike buildTestSuitePrompt,
-// source file content is included — the model needs to see the actual
-// implementation to strip, bug-inject, or remove a function from it. It also
-// returns the source file paths so the caller can validate the response's
-// shape against them.
-func buildTransformPrompt(files []problems.ProblemFile, taskTypes generation.TaskTypes) (string, []string, error) {
+// buildTransformPrompt describes the reference implementation to transform,
+// the task-type combination it must exercise, and how well-hidden each
+// treatment's gap should be at the given difficulty. Unlike
+// buildTestSuitePrompt, source file content is included — the model needs to
+// see the actual implementation to strip, bug-inject, or remove a function
+// from it. It also returns the source file paths so the caller can validate
+// the response's shape against them.
+func buildTransformPrompt(files []problems.ProblemFile, taskTypes generation.TaskTypes, difficulty generation.Difficulty) (string, []string, error) {
 	var spec string
 	var sources []problems.ProblemFile
 
@@ -154,7 +159,11 @@ func buildTransformPrompt(files []problems.ProblemFile, taskTypes generation.Tas
 	sourcePaths := make([]string, len(sources))
 	var prompt strings.Builder
 	fmt.Fprintf(&prompt, "Transform the following reference implementation to exercise these task types: %s.\n\n", taskTypes)
-	prompt.WriteString("<spec>\n")
+	for treatment := range strings.SplitSeq(string(taskTypes), "+") {
+		prompt.WriteString(obviousnessGuidance(treatment, difficulty))
+		prompt.WriteString("\n")
+	}
+	prompt.WriteString("\n<spec>\n")
 	prompt.WriteString(spec)
 	prompt.WriteString("\n</spec>\n\n<source-files>\n")
 	for i, file := range sources {
@@ -164,6 +173,62 @@ func buildTransformPrompt(files []problems.ProblemFile, taskTypes generation.Tas
 	prompt.WriteString("</source-files>")
 
 	return prompt.String(), sourcePaths, nil
+}
+
+// obviousnessGuidance translates a difficulty tier into how easy the given
+// treatment's gap should be to spot — how buried an injected bug is, or how
+// much inference a stub or removed feature demands beyond what the spec
+// states outright. treatment is one component of taskTypes (see
+// buildTransformPrompt's split), since "obvious" means something different
+// depending on which treatment is being applied: a hidden bug, a stub, and a
+// removed feature aren't hidden the same way.
+func obviousnessGuidance(treatment string, difficulty generation.Difficulty) string {
+	switch generation.TaskTypes(treatment) {
+	case generation.TaskBugFix:
+		switch difficulty {
+		case generation.DifficultyEasy:
+			return "For the bug-fix treatment: the defect should be visible directly in the body of the " +
+				"affected function — e.g. a wrong operator, an off-by-one, a swapped argument order — " +
+				"something a careful read of just that function reveals."
+		case generation.DifficultyMedium:
+			return "For the bug-fix treatment: the defect should require reading at least one other function " +
+				"or class the affected function calls to notice — e.g. it passes a value that violates an " +
+				"assumption made elsewhere."
+		case generation.DifficultyHard:
+			return "For the bug-fix treatment: the defect should only be discoverable by tracing an invariant " +
+				"across multiple methods or classes — e.g. it violates a state-consistency rule that isn't " +
+				"visible from any single function in isolation."
+		}
+	case generation.TaskStubCompletion:
+		switch difficulty {
+		case generation.DifficultyEasy:
+			return "For the stub-completion treatment: the spec should describe the missing behavior " +
+				"explicitly and completely — implementing it requires no inference beyond what's written."
+		case generation.DifficultyMedium:
+			return "For the stub-completion treatment: the spec should describe the missing behavior at a " +
+				"high level, requiring the candidate to infer one detail (e.g. an edge case or a default) " +
+				"from how the function is used elsewhere in the codebase."
+		case generation.DifficultyHard:
+			return "For the stub-completion treatment: the spec should describe only the intent of the " +
+				"missing behavior, requiring the candidate to infer the concrete contract (return types, " +
+				"edge case handling, error conditions) from usage patterns across multiple files."
+		}
+	case generation.TaskFeatureExtension:
+		switch difficulty {
+		case generation.DifficultyEasy:
+			return "For the feature-extension treatment: the markdown spec should pin down the new behavior " +
+				"precisely — exact inputs, outputs, and edge cases."
+		case generation.DifficultyMedium:
+			return "For the feature-extension treatment: the markdown spec should describe the new " +
+				"behavior's intent clearly but leave one implementation detail (e.g. an exact validation " +
+				"rule) to be inferred from existing conventions in the codebase."
+		case generation.DifficultyHard:
+			return "For the feature-extension treatment: the markdown spec should describe only the " +
+				"feature's goal, requiring the candidate to infer the concrete contract by reading how " +
+				"analogous existing functionality is structured."
+		}
+	}
+	return ""
 }
 
 // validateTransformShape checks structural rules a schema-valid response can

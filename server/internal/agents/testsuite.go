@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/osiobomighie/onsite/server/internal/generation"
@@ -25,6 +26,12 @@ var testSuiteAgentSystemPrompt string
 // test-suite response back to the model before giving up. Kept separate from
 // maxShapeRetries so the two agents' retry budgets can be tuned independently.
 const maxTestShapeRetries = 3
+
+// topLevelTestDefinition finds the test functions the sandbox runner is
+// designed to execute. The test-suite prompt requires this exact, simple
+// shape, so checking it here lets an incomplete method_tests response be
+// repaired before the slower QA harness runs.
+var topLevelTestDefinition = regexp.MustCompile(`(?m)^def[ \t]+(test_[A-Za-z_][A-Za-z0-9_]*)[ \t]*\(`)
 
 // testSuiteOutput is the schema GenerateStructured decodes the model's
 // response into. MethodTests is a self-report, the same pattern as
@@ -84,9 +91,13 @@ func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files 
 	)
 
 	system := goai.WithSystem(testSuiteAgentSystemPrompt)
+	// No Difficulty is threaded into this stage (see buildTestSuitePrompt) —
+	// test-suite coverage must be complete regardless of tier, so effort is
+	// pinned high rather than scaled down for easy problems.
+	effort := goai.WithProviderOptions(map[string]any{"reasoning_effort": "high"})
 
 	for attempt := 1; attempt <= maxTestShapeRetries; attempt++ {
-		result, err := generation.GenerateStructured[testSuiteOutput](ctx, model, currentPrompt, system, tracing)
+		result, err := generation.GenerateStructured[testSuiteOutput](ctx, model, currentPrompt, system, tracing, effort)
 		if err != nil {
 			return TestSuiteResult{}, err
 		}
@@ -154,7 +165,8 @@ func buildTestSuitePrompt(files []problems.ProblemFile) (string, error) {
 // still violate: at least one test file, no duplicate paths among the new
 // files, no path collision with the existing files the test suite was
 // generated against, and a method_tests mapping whose test identifiers all
-// reference one of the new test files.
+// reference one of the new test files, and every generated top-level test
+// function is represented by at least one mapping entry.
 func validateTestShape(result testSuiteOutput, existingFiles []problems.ProblemFile) error {
 	existingPaths := make(map[string]bool, len(existingFiles))
 	for _, f := range existingFiles {
@@ -184,6 +196,7 @@ func validateTestShape(result testSuiteOutput, existingFiles []problems.ProblemF
 		return fmt.Errorf("expected method_tests to map at least one method to its tests, got none")
 	}
 
+	mappedTestIDs := make(map[string]bool)
 	for method, testIDs := range result.MethodTests {
 		if method == "" {
 			return fmt.Errorf("method_tests contains an empty method name")
@@ -199,8 +212,35 @@ func validateTestShape(result testSuiteOutput, existingFiles []problems.ProblemF
 			if !seenPaths[path] {
 				return fmt.Errorf("method_tests entry for %q references %q, which is not one of the returned test files", method, testID)
 			}
+			mappedTestIDs[testID] = true
+		}
+	}
+
+	actualTestIDs := topLevelTestIDs(result.Files)
+	for testID := range actualTestIDs {
+		if !mappedTestIDs[testID] {
+			return fmt.Errorf("method_tests does not cover generated test %q", testID)
+		}
+	}
+	for testID := range mappedTestIDs {
+		if !actualTestIDs[testID] {
+			return fmt.Errorf("method_tests references generated test %q, but no matching top-level test function exists", testID)
 		}
 	}
 
 	return nil
+}
+
+// topLevelTestIDs returns the identifiers emitted by testRunnerScript for
+// prompt-conforming test files. Keeping this small parser at the generation
+// boundary avoids accepting a model's self-reported mapping without checking
+// it against the files it just returned.
+func topLevelTestIDs(files []problems.ProblemFile) map[string]bool {
+	ids := make(map[string]bool)
+	for _, file := range files {
+		for _, match := range topLevelTestDefinition.FindAllStringSubmatch(file.Content, -1) {
+			ids[file.Path+"::"+match[1]] = true
+		}
+	}
+	return ids
 }

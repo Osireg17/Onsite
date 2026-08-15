@@ -34,6 +34,7 @@ type fakeModel struct {
 	testSuiteIndex       int
 	apiErr               *goai.APIError
 	prompts              []string
+	providerOptions      []map[string]any
 	mu                   sync.Mutex
 }
 
@@ -44,6 +45,7 @@ func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams
 	defer f.mu.Unlock()
 
 	f.prompts = append(f.prompts, lastUserMessageText(params))
+	f.providerOptions = append(f.providerOptions, params.ProviderOptions)
 
 	if f.apiErr != nil {
 		return nil, f.apiErr
@@ -245,6 +247,59 @@ func TestGenerateReference_PropagatesGenerateStructuredErrorImmediately(t *testi
 	}
 	if len(model.prompts) != 1 {
 		t.Fatalf("expected exactly 1 call — a provider error must not trigger shape retries, got %d", len(model.prompts))
+	}
+}
+
+func TestBuildPrompt_IncludesComplexityGuidance(t *testing.T) {
+	seed := generation.SeedParams{
+		Domain:     generation.DomainFintech,
+		TaskTypes:  generation.TaskBugFix,
+		Difficulty: generation.DifficultyHard,
+	}
+
+	prompt := buildPrompt(seed)
+	if !strings.Contains(prompt, complexityGuidance(generation.DifficultyHard)) {
+		t.Fatalf("expected the prompt to include hard-tier complexity guidance, got %q", prompt)
+	}
+}
+
+func TestComplexityGuidance(t *testing.T) {
+	difficulties := []generation.Difficulty{
+		generation.DifficultyEasy,
+		generation.DifficultyMedium,
+		generation.DifficultyHard,
+	}
+
+	seen := make(map[string]bool, len(difficulties))
+	for _, difficulty := range difficulties {
+		guidance := complexityGuidance(difficulty)
+		if guidance == "" {
+			t.Fatalf("expected non-empty guidance for difficulty %q", difficulty)
+		}
+		if seen[guidance] {
+			t.Fatalf("expected distinct guidance per difficulty tier, got a repeat at %q: %q", difficulty, guidance)
+		}
+		seen[guidance] = true
+	}
+}
+
+func TestGenerateReference_SetsReasoningEffortFromDifficulty(t *testing.T) {
+	model := &fakeModel{responses: []string{validReferenceJSON}}
+	seed := generation.SeedParams{
+		Domain:     generation.DomainFintech,
+		TaskTypes:  generation.TaskBugFix,
+		Difficulty: generation.DifficultyHard,
+	}
+
+	if _, err := GenerateReference(context.Background(), model, seed); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(model.providerOptions) == 0 {
+		t.Fatal("expected at least one call to capture provider options")
+	}
+	if got := model.providerOptions[0]["reasoning_effort"]; got != "high" {
+		t.Fatalf("expected reasoning_effort %q for hard difficulty, got %q", "high", got)
 	}
 }
 

@@ -49,7 +49,7 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		transformResult, transformErr = GenerateTransform(ctx, model, cloneFiles(referenceFiles), seed.TaskTypes)
+		transformResult, transformErr = GenerateTransform(ctx, model, cloneFiles(referenceFiles), seed.TaskTypes, seed.Difficulty)
 	}()
 	go func() {
 		defer wg.Done()

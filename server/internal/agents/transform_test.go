@@ -24,7 +24,7 @@ const validTransformJSON = `{"sufficient":true,"files":[
 func TestGenerateTransform_SucceedsFirstTry(t *testing.T) {
 	model := &fakeModel{responses: []string{validTransformJSON}}
 
-	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -55,7 +55,7 @@ func TestGenerateTransform_RetriesOnInsufficientSelfReport(t *testing.T) {
 
 	model := &fakeModel{responses: []string{insufficientJSON, validTransformJSON}}
 
-	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -78,7 +78,7 @@ func TestGenerateTransform_RetriesOnNonStarterRoleInResponse(t *testing.T) {
 
 	model := &fakeModel{responses: []string{wrongRoleJSON, validTransformJSON}}
 
-	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -98,7 +98,7 @@ func TestGenerateTransform_RetriesOnUnknownPath(t *testing.T) {
 
 	model := &fakeModel{responses: []string{unknownPathJSON, validTransformJSON}}
 
-	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -118,7 +118,7 @@ func TestGenerateTransform_RetriesOnDuplicatePath(t *testing.T) {
 
 	model := &fakeModel{responses: []string{duplicatePathJSON, validTransformJSON}}
 
-	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -137,7 +137,7 @@ func TestGenerateTransform_RetriesOnMissingStarterFile(t *testing.T) {
 
 	model := &fakeModel{responses: []string{missingOneJSON, validTransformJSON}}
 
-	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	result, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -157,7 +157,7 @@ func TestGenerateTransform_GivesUpAfterMaxTransformShapeRetries(t *testing.T) {
 
 	model := &fakeModel{responses: []string{insufficientJSON}}
 
-	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err == nil {
 		t.Fatal("expected an error after exhausting shape retries, got nil")
 	}
@@ -174,7 +174,7 @@ func TestGenerateTransform_ErrorsOnMissingSpecFile(t *testing.T) {
 		{Path: "main.py", Content: "def add(a, b):\n    return a + b\n", Role: problems.RoleSource},
 	}
 
-	_, err := GenerateTransform(context.Background(), &fakeModel{}, sourceOnly, generation.TaskBugFix)
+	_, err := GenerateTransform(context.Background(), &fakeModel{}, sourceOnly, generation.TaskBugFix, generation.DifficultyEasy)
 	if err == nil {
 		t.Fatal("expected an error for missing spec file, got nil")
 	}
@@ -188,7 +188,7 @@ func TestGenerateTransform_ErrorsOnMissingSourceFile(t *testing.T) {
 		{Path: "README.md", Content: "# Spec\n", Role: problems.RoleSpec},
 	}
 
-	_, err := GenerateTransform(context.Background(), &fakeModel{}, specOnly, generation.TaskBugFix)
+	_, err := GenerateTransform(context.Background(), &fakeModel{}, specOnly, generation.TaskBugFix, generation.DifficultyEasy)
 	if err == nil {
 		t.Fatal("expected an error for missing source file, got nil")
 	}
@@ -202,7 +202,7 @@ func TestGenerateTransform_PropagatesGenerateStructuredErrorImmediately(t *testi
 		apiErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},
 	}
 
-	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix)
+	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyEasy)
 	if err == nil {
 		t.Fatal("expected an error for invalid API key, got nil")
 	}
@@ -211,6 +211,65 @@ func TestGenerateTransform_PropagatesGenerateStructuredErrorImmediately(t *testi
 	}
 	if len(model.prompts) != 1 {
 		t.Fatalf("expected exactly 1 call — a provider error must not trigger shape retries, got %d", len(model.prompts))
+	}
+}
+
+func TestBuildTransformPrompt_IncludesGuidanceForEveryTreatmentInCombo(t *testing.T) {
+	prompt, _, err := buildTransformPrompt(transformInputFiles, generation.TaskBugFixStubCompletion, generation.DifficultyHard)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if !strings.Contains(prompt, "For the bug-fix treatment") {
+		t.Fatalf("expected the prompt to include bug-fix guidance for a combo task type, got %q", prompt)
+	}
+	if !strings.Contains(prompt, "For the stub-completion treatment") {
+		t.Fatalf("expected the prompt to include stub-completion guidance for a combo task type, got %q", prompt)
+	}
+}
+
+func TestObviousnessGuidance(t *testing.T) {
+	treatments := []string{
+		string(generation.TaskBugFix),
+		string(generation.TaskStubCompletion),
+		string(generation.TaskFeatureExtension),
+	}
+	difficulties := []generation.Difficulty{
+		generation.DifficultyEasy,
+		generation.DifficultyMedium,
+		generation.DifficultyHard,
+	}
+
+	for _, treatment := range treatments {
+		t.Run(treatment, func(t *testing.T) {
+			seen := make(map[string]bool, len(difficulties))
+			for _, difficulty := range difficulties {
+				guidance := obviousnessGuidance(treatment, difficulty)
+				if guidance == "" {
+					t.Fatalf("expected non-empty guidance for treatment %q at difficulty %q", treatment, difficulty)
+				}
+				if seen[guidance] {
+					t.Fatalf("expected distinct guidance per difficulty tier, got a repeat at %q: %q", difficulty, guidance)
+				}
+				seen[guidance] = true
+			}
+		})
+	}
+}
+
+func TestGenerateTransform_SetsReasoningEffortFromDifficulty(t *testing.T) {
+	model := &fakeModel{responses: []string{validTransformJSON}}
+
+	_, err := GenerateTransform(context.Background(), model, transformInputFiles, generation.TaskBugFix, generation.DifficultyMedium)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(model.providerOptions) == 0 {
+		t.Fatal("expected at least one call to capture provider options")
+	}
+	if got := model.providerOptions[0]["reasoning_effort"]; got != "medium" {
+		t.Fatalf("expected reasoning_effort %q for medium difficulty, got %q", "medium", got)
 	}
 }
 

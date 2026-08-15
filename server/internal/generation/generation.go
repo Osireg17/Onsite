@@ -77,6 +77,24 @@ func GenerateStructured[T any](ctx context.Context, model provider.LanguageModel
 	return zero, fmt.Errorf("generation: gave up after %d attempts, last error: %w", maxRepairAttempts, lastErr)
 }
 
+// ReasoningEffortForDifficulty maps a sampled difficulty tier to the
+// provider's reasoning_effort setting (see goai.WithProviderOptions), so
+// harder problems get more of the model's reasoning budget spent on keeping
+// the generated artifact internally consistent — rather than just asking for
+// more content and hoping it holds together.
+func ReasoningEffortForDifficulty(difficulty Difficulty) string {
+	switch difficulty {
+	case DifficultyEasy:
+		return "low"
+	case DifficultyMedium:
+		return "medium"
+	case DifficultyHard:
+		return "high"
+	default:
+		return "medium"
+	}
+}
+
 // repairPrompt asks the model to correct a response that failed to decode,
 // giving it the original request plus the reason its last attempt failed.
 func repairPrompt(originalPrompt string, decodeErr error) string {

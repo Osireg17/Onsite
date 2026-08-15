@@ -125,9 +125,12 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 	)
 
 	system := goai.WithSystem(referenceAgentSystemPrompt)
+	effort := goai.WithProviderOptions(map[string]any{
+		"reasoning_effort": generation.ReasoningEffortForDifficulty(seed.Difficulty),
+	})
 
 	for attempt := 1; attempt <= maxShapeRetries; attempt++ {
-		result, err := generation.GenerateStructured[referenceOutput](ctx, model, currentPrompt, system, tracing)
+		result, err := generation.GenerateStructured[referenceOutput](ctx, model, currentPrompt, system, tracing, effort)
 		if err != nil {
 			return nil, err
 		}
@@ -156,9 +159,33 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 func buildPrompt(seed generation.SeedParams) string {
 	return fmt.Sprintf(
 		"Generate a Python reference implementation for a %s-domain coding problem exercising %s, "+
-			"at %s difficulty.",
-		seed.Domain, seed.TaskTypes, seed.Difficulty,
+			"at %s difficulty.\n\n%s",
+		seed.Domain, seed.TaskTypes, seed.Difficulty, complexityGuidance(seed.Difficulty),
 	)
+}
+
+// complexityGuidance translates a difficulty tier into concrete scale
+// constraints for the reference implementation's own codebase — file count,
+// class count, method count, and cross-file dependency depth. Kept local to
+// this file rather than shared with transform.go: what "hard" means for the
+// codebase's own scale is a different question from what it means for how
+// well-hidden a transform's defect or gap is.
+func complexityGuidance(difficulty generation.Difficulty) string {
+	switch difficulty {
+	case generation.DifficultyEasy:
+		return "Keep the codebase small: a single file, at most one class (or a small set of free functions), " +
+			"and no more than 3-4 public methods total. No dependencies between files."
+	case generation.DifficultyMedium:
+		return "Give the codebase moderate scale: 2-3 files, at least one class whose behavior depends on " +
+			"another class or a shared data model, and 4-6 public methods total."
+	case generation.DifficultyHard:
+		return "Give the codebase real scale: at least 3 files, multiple classes with cross-file dependencies " +
+			"(one class's correctness depends on state or behavior defined in another file), 6 or more public " +
+			"methods total, and at least one invariant or piece of state that must stay consistent across more " +
+			"than one method or class."
+	default:
+		return ""
+	}
 }
 
 // validateShape checks structural rules that a schema-valid response can

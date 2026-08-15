@@ -11,6 +11,7 @@ import (
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
+	"github.com/osiobomighie/onsite/server/internal/postgres"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/zendev-sh/goai/provider/openai"
 	"go.uber.org/zap"
@@ -32,6 +33,15 @@ func main() {
 
 	zap.L().Info("generator starting")
 
+	ctx, cancel := context.WithTimeout(context.Background(), generationTimeout)
+	defer cancel()
+
+	pool, err := postgres.NewPool(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		zap.L().Fatal("failed to connect to database", zap.Error(err))
+	}
+	defer pool.Close()
+
 	model := openai.Chat("gpt-5.6-terra")
 	judge0Client := judge0.NewClient(os.Getenv("JUDGE0_BASE_URL"), os.Getenv("JUDGE0_API_KEY"))
 	seed := generation.Sample()
@@ -41,9 +51,6 @@ func main() {
 		zap.String("task_types", string(seed.TaskTypes)),
 		zap.String("difficulty", string(seed.Difficulty)),
 	)
-
-	ctx, cancel := context.WithTimeout(context.Background(), generationTimeout)
-	defer cancel()
 
 	files, harnessResult, err := agents.GeneratePipeline(ctx, model, judge0Client, seed)
 	if err != nil {

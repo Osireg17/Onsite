@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,8 @@ var harnessMethodTests = map[string][]string{
 const passingOutput = "PASS test_main.py::test_add\nPASS test_main.py::test_sub\n"
 
 const failingAddOutput = "FAIL test_main.py::test_add\nPASS test_main.py::test_sub\n"
+
+const failingSubOutput = "PASS test_main.py::test_add\nFAIL test_main.py::test_sub\n"
 
 const bothFailOutput = "FAIL test_main.py::test_add\nFAIL test_main.py::test_sub\n"
 
@@ -95,6 +98,9 @@ func TestRunHarness_FailsWhenReferenceFailsATest(t *testing.T) {
 	if !containsSubstring(result.Reasons, "reference solution failed") {
 		t.Fatalf("expected a reference-failure reason, got %v", result.Reasons)
 	}
+	if !containsCategory(result.Categories, CategoryReference) {
+		t.Fatalf("expected CategoryReference, got %v", result.Categories)
+	}
 }
 
 func TestRunHarness_FailsWhenReferenceCrashes(t *testing.T) {
@@ -109,6 +115,9 @@ func TestRunHarness_FailsWhenReferenceCrashes(t *testing.T) {
 	}
 	if !containsSubstring(result.Reasons, "reference solution crashed") {
 		t.Fatalf("expected a reference-crash reason, got %v", result.Reasons)
+	}
+	if !containsCategory(result.Categories, CategoryReferenceCrashed) {
+		t.Fatalf("expected CategoryReferenceCrashed, got %v", result.Categories)
 	}
 }
 
@@ -127,6 +136,9 @@ func TestRunHarness_FailsOnUnexpectedStarterFailure(t *testing.T) {
 	if !containsSubstring(result.Reasons, "unexpected test") {
 		t.Fatalf("expected an over-fail reason, got %v", result.Reasons)
 	}
+	if !containsCategory(result.Categories, CategoryStarterOverFailed) {
+		t.Fatalf("expected CategoryStarterOverFailed, got %v", result.Categories)
+	}
 }
 
 func TestRunHarness_FailsWhenStarterDoesNotFailExpectedTest(t *testing.T) {
@@ -143,6 +155,32 @@ func TestRunHarness_FailsWhenStarterDoesNotFailExpectedTest(t *testing.T) {
 	}
 	if !containsSubstring(result.Reasons, "should have failed") {
 		t.Fatalf("expected an under-fail reason, got %v", result.Reasons)
+	}
+	if !containsCategory(result.Categories, CategoryStarterUnderFailed) {
+		t.Fatalf("expected CategoryStarterUnderFailed, got %v", result.Categories)
+	}
+}
+
+func TestRunHarness_ReportsBothCategoriesWhenStarterOverAndUnderFails(t *testing.T) {
+	// "add" was changed but the starter passes it anyway (under-fail), while
+	// "sub" (untouched) fails unexpectedly (over-fail) — both in one Result.
+	client := newFakeJudge0(t, []string{passingOutput, failingSubOutput})
+
+	result, err := RunHarness(context.Background(), client, harnessFiles, []string{"add"}, harnessMethodTests)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if result.Passed {
+		t.Fatal("expected gate to fail")
+	}
+	if len(result.Reasons) != 2 || len(result.Categories) != 2 {
+		t.Fatalf("expected 2 reasons and 2 categories, got Reasons: %v, Categories: %v", result.Reasons, result.Categories)
+	}
+	if !containsCategory(result.Categories, CategoryStarterOverFailed) {
+		t.Fatalf("expected CategoryStarterOverFailed, got %v", result.Categories)
+	}
+	if !containsCategory(result.Categories, CategoryStarterUnderFailed) {
+		t.Fatalf("expected CategoryStarterUnderFailed, got %v", result.Categories)
 	}
 }
 
@@ -206,6 +244,9 @@ func TestRunHarness_FailsWhenTestSuiteHasUncoveredTest(t *testing.T) {
 	if !containsSubstring(result.Reasons, "not covered by method_tests") {
 		t.Fatalf("expected an uncovered-test reason, got %v", result.Reasons)
 	}
+	if !containsCategory(result.Categories, CategoryTestCoverage) {
+		t.Fatalf("expected CategoryTestCoverage, got %v", result.Categories)
+	}
 	if postCalls != 1 {
 		t.Fatalf("expected the starter to be skipped once coverage fails, got %d submission(s)", postCalls)
 	}
@@ -251,6 +292,9 @@ func TestRunHarness_FailsWhenStarterCrashes(t *testing.T) {
 	}
 	if !containsSubstring(result.Reasons, "starter code crashed") {
 		t.Fatalf("expected a starter-crash reason, got %v", result.Reasons)
+	}
+	if !containsCategory(result.Categories, CategoryStarterCrashed) {
+		t.Fatalf("expected CategoryStarterCrashed, got %v", result.Categories)
 	}
 }
 
@@ -300,4 +344,8 @@ func containsSubstring(reasons []string, substr string) bool {
 		}
 	}
 	return false
+}
+
+func containsCategory(categories []Category, want Category) bool {
+	return slices.Contains(categories, want)
 }

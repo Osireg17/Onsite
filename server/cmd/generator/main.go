@@ -13,6 +13,7 @@ import (
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
 	"github.com/osiobomighie/onsite/server/internal/problems"
+	"github.com/osiobomighie/onsite/server/internal/storage"
 	"github.com/zendev-sh/goai/provider/openai"
 	"go.uber.org/zap"
 )
@@ -42,6 +43,17 @@ func main() {
 	}
 	defer pool.Close()
 
+	bucket, err := storage.NewClient(ctx,
+		os.Getenv("RAILWAY_BUCKET_ENDPOINT"),
+		os.Getenv("RAILWAY_BUCKET_REGION"),
+		os.Getenv("RAILWAY_BUCKET_NAME"),
+		os.Getenv("RAILWAY_BUCKET_ACCESS_KEY_ID"),
+		os.Getenv("RAILWAY_BUCKET_SECRET_ACCESS_KEY"),
+	)
+	if err != nil {
+		zap.L().Fatal("failed to connect to bucket", zap.Error(err))
+	}
+
 	model := openai.Chat("gpt-5.6-terra")
 	judge0Client := judge0.NewClient(os.Getenv("JUDGE0_BASE_URL"), os.Getenv("JUDGE0_API_KEY"))
 	seed := generation.Sample()
@@ -66,13 +78,12 @@ func main() {
 	}
 	zap.L().Info("generated problem passed the QA harness gate")
 
-	for _, f := range files {
-		zap.L().Info("generated file",
-			zap.String("path", f.Path),
-			zap.String("role", string(f.Role)),
-			zap.Int("content_length", len(f.Content)),
-		)
+	problemID, err := problems.SaveAccepted(ctx, pool, bucket, seed, files)
+	if err != nil {
+		zap.L().Fatal("failed to save accepted problem", zap.Error(err))
 	}
+
+	zap.L().Info("saved accepted problem", zap.String("problem_id", problemID.String()))
 }
 
 // dumpFiles writes a rejected generation's files to a temp directory so the

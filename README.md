@@ -31,6 +31,10 @@ docker run --rm -d --name onsite-postgres \
   -p 5432:5432 postgres:16-alpine
 
 DATABASE_URL="postgres://postgres:postgres@localhost:5432/onsite?sslmode=disable" make migrate-up
+
+# river (job queue) manages its own schema separately from golang-migrate above.
+# Install the CLI once: go install github.com/riverqueue/river/cmd/river@latest
+river migrate-up --database-url "postgres://postgres:postgres@localhost:5432/onsite?sslmode=disable"
 ```
 
 **2. `api` (from `/server`):**
@@ -42,13 +46,23 @@ go run ./cmd/api
 
 **3. `generator` (from `/server`):**
 
-The generator calls out to an LLM provider and (optionally) Langfuse, so it needs the repo-root `.env` loaded — see `.env.example`:
+`generator` runs as a server, not a one-shot script: it starts an HTTP endpoint and a `river` worker, then waits. Generation only happens once something calls `POST /generate` (e.g. the admin "create questions" button in `web`).
+
+It calls out to an LLM provider and (optionally) Langfuse, so it needs the repo-root `.env` loaded — see `.env.example`:
 
 ```sh
 cd server
 set -a && source ../.env && set +a
 go run ./cmd/generator
 ```
+
+Trigger a generation run once it's up:
+
+```sh
+curl -i -X POST http://localhost:3001/generate
+```
+
+Returns `202 Accepted` if a job was enqueued, `409 Conflict` if one is already pending or running (only one generation job runs at a time).
 
 **4. `web` (from `/web`):**
 

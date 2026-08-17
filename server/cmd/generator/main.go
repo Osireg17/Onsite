@@ -2,28 +2,22 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"os"
-	"path/filepath"
 
-	"time"
-
-	"github.com/osiobomighie/onsite/server/internal/agents"
-	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
+	"github.com/osiobomighie/onsite/server/internal/generator"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
-	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/storage"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/zendev-sh/goai/provider/openai"
 	"go.uber.org/zap"
 )
-
-// generationTimeout bounds one full pipeline run — several LLM calls plus
-// two Judge0 submissions polled to completion. Without it, a submission
-// stuck in Judge0's queue (or an LLM call that never returns) hangs the
-// generator forever: each individual HTTP request has its own timeout, but
-// nothing previously bounded the loop of requests as a whole.
-const generationTimeout = 15 * time.Minute
 
 func main() {
 	logger, err := logging.Init()
@@ -34,8 +28,7 @@ func main() {
 
 	zap.L().Info("generator starting")
 
-	ctx, cancel := context.WithTimeout(context.Background(), generationTimeout)
-	defer cancel()
+	ctx := context.Background()
 
 	pool, err := postgres.NewPool(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
@@ -56,59 +49,66 @@ func main() {
 
 	model := openai.Chat("gpt-5.6-terra")
 	judge0Client := judge0.NewClient(os.Getenv("JUDGE0_BASE_URL"), os.Getenv("JUDGE0_API_KEY"))
-	seed := generation.Sample()
 
-	zap.L().Info("sampled seed",
-		zap.String("domain", string(seed.Domain)),
-		zap.String("task_types", string(seed.TaskTypes)),
-		zap.String("difficulty", string(seed.Difficulty)),
-	)
+	worker := generator.NewWorker(model, judge0Client, pool, bucket)
 
-	files, harnessResult, err := agents.GeneratePipeline(ctx, model, judge0Client, seed)
+	workers := river.NewWorkers()
+	river.AddWorker(workers, worker)
+
+	riverClient, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Queues: map[string]river.QueueConfig{
+			river.QueueDefault: {MaxWorkers: 1},
+		},
+		Workers: workers,
+	})
 	if err != nil {
-		zap.L().Fatal("generation pipeline failed", zap.Error(err))
+		zap.L().Fatal("failed to create river client", zap.Error(err))
 	}
 
-	if !harnessResult.Passed {
-		zap.L().Warn("generated problem failed the QA harness gate", zap.Strings("reasons", harnessResult.Reasons))
-		if dumpErr := dumpFiles(files); dumpErr != nil {
-			zap.L().Warn("failed to dump rejected generation's files for inspection", zap.Error(dumpErr))
+	if err := riverClient.Start(ctx); err != nil {
+		zap.L().Fatal("failed to start river client", zap.Error(err))
+	}
+	defer func() {
+		if err := riverClient.Stop(ctx); err != nil {
+			zap.L().Warn("failed to stop river client cleanly", zap.Error(err))
 		}
-		return
-	}
-	zap.L().Info("generated problem passed the QA harness gate")
+	}()
 
-	problemID, err := problems.SaveAccepted(ctx, pool, bucket, seed, files)
-	if err != nil {
-		zap.L().Fatal("failed to save accepted problem", zap.Error(err))
+	r := chi.NewRouter()
+	r.Use(middleware.Logger)
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	})
+	r.Post("/generate", generateHandler(riverClient))
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3001"
 	}
 
-	zap.L().Info("saved accepted problem", zap.String("problem_id", problemID.String()))
+	zap.L().Info("generator listening", zap.String("port", port))
+	if err := http.ListenAndServe(":"+port, r); err != nil {
+		zap.L().Fatal("generator server stopped", zap.Error(err))
+	}
 }
 
-// dumpFiles writes a rejected generation's files to a temp directory so the
-// actual generated content can be inspected directly rather than
-// reconstructed from logs or traces. Debug aid only — nothing reaches the
-// corpus on rejection, so this is not a durable artifact.
-func dumpFiles(files []problems.ProblemFile) error {
-	dir, err := os.MkdirTemp("", "onsite-generator-rejected-*")
-	if err != nil {
-		return err
-	}
-
-	for _, f := range files {
-		// Source and starter files share the same Path (same file, two
-		// versions) — namespace by role so both survive on disk instead of
-		// one silently overwriting the other.
-		path := filepath.Join(dir, string(f.Role), filepath.FromSlash(f.Path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
+// generateHandler enqueues a GenerateJobArgs job. Returns 202 if enqueued,
+// 409 if a "generate" job is already pending or running (see
+// GenerateJobArgs.InsertOpts).
+func generateHandler(riverClient *river.Client[pgx.Tx]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		res, err := riverClient.Insert(r.Context(), generator.GenerateJobArgs{}, nil)
+		if err != nil {
+			zap.L().Error("failed to enqueue generate job", zap.Error(err))
+			w.WriteHeader(http.StatusInternalServerError)
+			return
 		}
-		if err := os.WriteFile(path, []byte(f.Content), 0o644); err != nil {
-			return err
-		}
-	}
 
-	zap.L().Info("dumped rejected generation's files for inspection", zap.String("dir", dir))
-	return nil
+		if res.UniqueSkippedAsDuplicate {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+
+		w.WriteHeader(http.StatusAccepted)
+	}
 }

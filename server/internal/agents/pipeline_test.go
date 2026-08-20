@@ -101,6 +101,111 @@ func TestGeneratePipeline_SucceedsFirstTry(t *testing.T) {
 	}
 }
 
+func TestGeneratePipeline_RetriesTransformOnStarterUnderFailed(t *testing.T) {
+	// First transform response doesn't actually break test_add (starter
+	// passes when it should fail) — an under-failed defect. Second transform
+	// response is the real one, which does break it.
+	insufficientTransformJSON := `{"sufficient":true,"files":[
+		{"path":"main.py","content":"def add(a, b):\n    return a + b\n","role":"starter"}
+	],"changed_methods":["add"]}`
+
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON},
+		transformResponses: []string{insufficientTransformJSON, pipelineTransformJSON},
+		testSuiteResponses: []string{pipelineTestSuiteJSON},
+	}
+
+	// Attempt 1: reference passes, starter also passes (wrong — should have
+	// failed test_add). Attempt 2 (after transform regenerates): reference
+	// passes, starter fails test_add as expected.
+	judge0Client := newFakePipelineJudge0(t,
+		pipelinePassingOutput, pipelinePassingOutput,
+		pipelinePassingOutput, pipelineFailingOutput,
+	)
+
+	files, harnessResult, err := GeneratePipeline(context.Background(), model, judge0Client, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if !harnessResult.Passed {
+		t.Fatalf("expected the QA harness gate to pass after retry, got Reasons: %v", harnessResult.Reasons)
+	}
+	if len(files) != 4 {
+		t.Fatalf("expected 4 files, got %d", len(files))
+	}
+}
+
+func TestGeneratePipeline_GivesUpAfterExhaustingRetriesForACategory(t *testing.T) {
+	// Every transform attempt produces the same insufficient starter code —
+	// starter never fails test_add, so the category never clears.
+	insufficientTransformJSON := `{"sufficient":true,"files":[
+		{"path":"main.py","content":"def add(a, b):\n    return a + b\n","role":"starter"}
+	],"changed_methods":["add"]}`
+
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON},
+		transformResponses: []string{insufficientTransformJSON},
+		testSuiteResponses: []string{pipelineTestSuiteJSON},
+	}
+
+	// maxHarnessRetries+1 total harness attempts, each with a passing
+	// reference run and a passing (wrong) starter run.
+	var stdouts []string
+	for range maxHarnessRetries + 1 {
+		stdouts = append(stdouts, pipelinePassingOutput, pipelinePassingOutput)
+	}
+	judge0Client := newFakePipelineJudge0(t, stdouts...)
+
+	files, harnessResult, err := GeneratePipeline(context.Background(), model, judge0Client, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error (a persisted gate failure is not an error), got %v", err)
+	}
+	if harnessResult.Passed {
+		t.Fatal("expected the QA harness gate to still be failing after exhausting retries")
+	}
+	if files == nil {
+		t.Fatal("expected the last attempt's merged files to be returned even on a persisted failure")
+	}
+
+	// 1 initial transform call + maxHarnessRetries regenerations.
+	if model.transformIndex != maxHarnessRetries+1 {
+		t.Fatalf("expected transform to be called %d times (1 initial + %d retries), got %d", maxHarnessRetries+1, maxHarnessRetries, model.transformIndex)
+	}
+}
+
+func TestGeneratePipeline_ReferenceFailureCascadesToTransformAndTestSuite(t *testing.T) {
+	// First reference is broken (fails its own test). Second reference is
+	// correct. Transform and test-suite are only ever asked once each here
+	// because generateAll regenerates all three together on a reference
+	// failure — this test verifies the cascade by checking the pipeline
+	// still succeeds and consumes exactly one retry from the reference
+	// category, not the transform or test-suite categories.
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON, pipelineReferenceJSON},
+		transformResponses: []string{pipelineTransformJSON},
+		testSuiteResponses: []string{pipelineTestSuiteJSON},
+	}
+
+	// Attempt 1: reference fails its own test (broken reference).
+	// Attempt 2 (after regenerating reference+transform+testsuite):
+	// reference passes, starter fails test_add as expected.
+	judge0Client := newFakePipelineJudge0(t,
+		pipelineFailingOutput,
+		pipelinePassingOutput, pipelineFailingOutput,
+	)
+
+	files, harnessResult, err := GeneratePipeline(context.Background(), model, judge0Client, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if !harnessResult.Passed {
+		t.Fatalf("expected the QA harness gate to pass after the reference cascade retry, got Reasons: %v", harnessResult.Reasons)
+	}
+	if len(files) != 4 {
+		t.Fatalf("expected 4 files, got %d", len(files))
+	}
+}
+
 func TestGeneratePipeline_PropagatesReferenceError(t *testing.T) {
 	model := &fakeModel{
 		apiErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},

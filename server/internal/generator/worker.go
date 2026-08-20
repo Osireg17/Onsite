@@ -5,7 +5,9 @@ package generator
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osiobomighie/onsite/server/internal/agents"
@@ -18,6 +20,14 @@ import (
 	"github.com/zendev-sh/goai/provider"
 	"go.uber.org/zap"
 )
+
+// generateJobTimeout bounds one "generate" job's total wall-clock time,
+// overriding river's 1-minute default (see Worker.Timeout). GeneratePipeline
+// can now retry within itself on a QA harness failure (see maxHarnessRetries
+// in package agents) — worst case, several full LLM-call rounds — so the
+// default is no longer enough headroom for a run that's still making
+// progress toward passing the gate.
+const generateJobTimeout = 10 * time.Minute
 
 // GenerateJobArgs triggers one run of the generation pipeline: sample a
 // fresh seed, generate, and save if it passes the QA harness gate. No
@@ -68,6 +78,14 @@ func NewWorker(model provider.LanguageModel, judge0Client *judge0.Client, pool *
 	}
 }
 
+// Timeout overrides river's 1-minute default with generateJobTimeout. Scoped
+// to Worker rather than set globally on river.Config so a future, cheaper
+// job type added to this process isn't forced to inherit a bound sized for
+// GeneratePipeline's worst-case retry cost.
+func (w *Worker) Timeout(*river.Job[GenerateJobArgs]) time.Duration {
+	return generateJobTimeout
+}
+
 func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) error {
 	seed := generation.Sample()
 
@@ -79,6 +97,11 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 
 	files, harnessResult, err := agents.GeneratePipeline(ctx, w.model, w.judge0, seed)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			zap.L().Warn("generate job hit its timeout before the pipeline finished",
+				zap.Duration("timeout", generateJobTimeout),
+			)
+		}
 		return fmt.Errorf("generator: pipeline failed: %w", err)
 	}
 

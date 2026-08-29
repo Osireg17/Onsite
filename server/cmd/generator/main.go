@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -68,16 +72,12 @@ func main() {
 	if err := riverClient.Start(ctx); err != nil {
 		zap.L().Fatal("failed to start river client", zap.Error(err))
 	}
-	defer func() {
-		if err := riverClient.Stop(ctx); err != nil {
-			zap.L().Warn("failed to stop river client cleanly", zap.Error(err))
-		}
-	}()
 
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("ok"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	r.Post("/generate", generateHandler(riverClient))
 
@@ -86,9 +86,32 @@ func main() {
 		port = "3001"
 	}
 
+	srv := &http.Server{Addr: ":" + port, Handler: r}
+
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			zap.L().Fatal("generator server error", zap.Error(err))
+		}
+	}()
+
 	zap.L().Info("generator listening", zap.String("port", port))
-	if err := http.ListenAndServe(":"+port, r); err != nil {
-		zap.L().Fatal("generator server stopped", zap.Error(err))
+	<-sigCtx.Done()
+
+	zap.L().Info("shutting down generator")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		zap.L().Error("generator http shutdown error", zap.Error(err))
+	}
+
+	riverCtx, riverCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer riverCancel()
+	if err := riverClient.Stop(riverCtx); err != nil {
+		zap.L().Warn("failed to stop river client cleanly", zap.Error(err))
 	}
 }
 

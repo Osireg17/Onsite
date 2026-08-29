@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -23,7 +28,8 @@ func main() {
 		_, _ = w.Write([]byte("ok"))
 	})
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("ok"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
 	port := os.Getenv("PORT")
@@ -31,8 +37,24 @@ func main() {
 		port = "3000"
 	}
 
+	srv := &http.Server{Addr: ":" + port, Handler: r}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			zap.L().Fatal("api server error", zap.Error(err))
+		}
+	}()
+
 	zap.L().Info("api listening", zap.String("port", port))
-	if err := http.ListenAndServe(":"+port, r); err != nil {
-		zap.L().Fatal("api server stopped", zap.Error(err))
+	<-ctx.Done()
+
+	zap.L().Info("shutting down api")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		zap.L().Error("api shutdown error", zap.Error(err))
 	}
 }

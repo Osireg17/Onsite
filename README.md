@@ -21,15 +21,23 @@ yarn format:check    # prettier --check
 
 ## Running locally
 
-Four things need to be running: Postgres, the `api` server, the `generator` worker, and the `web` frontend.
+Four things need to be running: Postgres, the `api` server, the `generator` worker, and the `web` frontend — plus migrations applied against Postgres before `api`/`generator` will work.
 
 **1. Postgres (Docker):**
+
+If `onsite-postgres` isn't already running:
 
 ```sh
 docker run --rm -d --name onsite-postgres \
   -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=onsite \
   -p 5432:5432 postgres:16-alpine
+```
 
+**2. Apply migrations — every time you start the stack, even if the container was already running:**
+
+`make migrate-up` and `river migrate-up` are both idempotent (they track applied versions and no-op if there's nothing new), so it's always safe and cheap to re-run these rather than assume an already-running container has the current schema:
+
+```sh
 DATABASE_URL="postgres://postgres:postgres@localhost:5432/onsite?sslmode=disable" make migrate-up
 
 # river (job queue) manages its own schema separately from golang-migrate above.
@@ -37,14 +45,14 @@ DATABASE_URL="postgres://postgres:postgres@localhost:5432/onsite?sslmode=disable
 river migrate-up --database-url "postgres://postgres:postgres@localhost:5432/onsite?sslmode=disable"
 ```
 
-**2. `api` (from `/server`):**
+**3. `api` (from `/server`):**
 
 ```sh
 cd server
 go run ./cmd/api
 ```
 
-**3. `generator` (from `/server`):**
+**4. `generator` (from `/server`):**
 
 `generator` runs as a server, not a one-shot script: it starts an HTTP endpoint and a `river` worker, then waits. Generation only happens once something calls `POST /generate` (e.g. the admin "create questions" button in `web`).
 
@@ -64,7 +72,7 @@ curl -i -X POST http://localhost:3001/generate
 
 Returns `202 Accepted` if a job was enqueued, `409 Conflict` if one is already pending or running (only one generation job runs at a time).
 
-**4. `web` (from `/web`):**
+**5. `web` (from `/web`):**
 
 ```sh
 cd web

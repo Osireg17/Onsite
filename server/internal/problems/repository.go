@@ -3,10 +3,12 @@ package problems
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/storage"
@@ -17,13 +19,23 @@ import (
 // migrations/000003_create_problem_language_variants_table.up.sql).
 const language = "python"
 
-// fileManifestEntry is one file's pointer data, as stored in
-// problem_language_variants.file_manifest. ObjectKey lets a caller construct
-// a presigned GET against the bucket without any other lookup.
-type fileManifestEntry struct {
+// ErrNotFound is returned when a requested resource does not exist.
+var ErrNotFound = errors.New("not found")
+
+// ManifestEntry is one file's storage pointer within a language variant.
+// ObjectKey identifies the object in the bucket; callers use it to fetch
+// or construct access URLs for the file's bytes.
+type ManifestEntry struct {
 	Path      string   `json:"path"`
 	Role      FileRole `json:"role"`
 	ObjectKey string   `json:"object_key"`
+}
+
+// ProblemVariant is a problem together with its language-specific file manifest.
+type ProblemVariant struct {
+	Problem  Problem
+	Language string
+	Manifest []ManifestEntry
 }
 
 // SaveAccepted persists a generated problem that has already passed the QA
@@ -54,7 +66,7 @@ func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Clien
 
 	problemID := uuid.New()
 
-	manifest := make([]fileManifestEntry, 0, len(files))
+	manifest := make([]ManifestEntry, 0, len(files))
 	uploadedKeys := make([]string, 0, len(files))
 
 	for _, f := range files {
@@ -65,7 +77,7 @@ func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Clien
 			return uuid.Nil, fmt.Errorf("problems: uploading files: %w", err)
 		}
 		uploadedKeys = append(uploadedKeys, key)
-		manifest = append(manifest, fileManifestEntry{Path: f.Path, Role: f.Role, ObjectKey: key})
+		manifest = append(manifest, ManifestEntry{Path: f.Path, Role: f.Role, ObjectKey: key})
 	}
 
 	if err := insertProblem(ctx, pool, problemID, seed, manifest); err != nil {
@@ -140,6 +152,40 @@ func ListProblems(ctx context.Context, pool *pgxpool.Pool, params ListParams) ([
 	return result, total, nil
 }
 
+// GetProblemVariant fetches a single problem and its language-specific file
+// manifest. The manifest contains the storage object key for each file;
+// callers use those keys to retrieve file content from the bucket.
+//
+// Signals:
+//   - No problem with id exists, or no variant exists for language → ErrNotFound
+//   - DB error → error wrapping the cause
+func GetProblemVariant(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, language string) (*ProblemVariant, error) {
+	var p Problem
+	var lang string
+	var manifestJSON []byte
+
+	err := pool.QueryRow(ctx, `
+		SELECT p.id, p.domain, p.task_types, p.difficulty, p.created_at,
+		       plv.language, plv.file_manifest
+		FROM problems p
+		JOIN problem_language_variants plv ON plv.problem_id = p.id
+		WHERE p.id = $1 AND plv.language = $2
+	`, id, language).Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.CreatedAt, &lang, &manifestJSON)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("getting problem variant: %w", err)
+	}
+
+	var manifest []ManifestEntry
+	if err := json.Unmarshal(manifestJSON, &manifest); err != nil {
+		return nil, fmt.Errorf("parsing file manifest: %w", err)
+	}
+
+	return &ProblemVariant{Problem: p, Language: lang, Manifest: manifest}, nil
+}
+
 // objectKey builds the bucket key a problem's file is stored under.
 // Namespacing by role, not just path, is required because a file's Path is
 // stable across roles (e.g. the same "main.py" exists as both source and
@@ -152,7 +198,7 @@ func objectKey(problemID uuid.UUID, role FileRole, path string) string {
 // single transaction: either both commit, or neither does. A problems row
 // existing without a matching variant would be as broken as a variant
 // pointing at bucket objects that don't exist — one no row anywhere.
-func insertProblem(ctx context.Context, pool *pgxpool.Pool, problemID uuid.UUID, seed generation.SeedParams, manifest []fileManifestEntry) error {
+func insertProblem(ctx context.Context, pool *pgxpool.Pool, problemID uuid.UUID, seed generation.SeedParams, manifest []ManifestEntry) error {
 	manifestJSON, err := json.Marshal(manifest)
 	if err != nil {
 		return fmt.Errorf("marshaling file manifest: %w", err)

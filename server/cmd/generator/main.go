@@ -9,9 +9,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/jackc/pgx/v5"
 	"github.com/osiobomighie/onsite/server/internal/generator"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
@@ -73,13 +70,11 @@ func main() {
 		zap.L().Fatal("failed to start river client", zap.Error(err))
 	}
 
-	r := chi.NewRouter()
-	r.Use(middleware.Logger)
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
-	r.Post("/generate", generateHandler(riverClient))
+	if err := generator.ReconcileNonTerminalRuns(ctx, pool, riverClient); err != nil {
+		zap.L().Warn("failed to reconcile generation runs at startup", zap.Error(err))
+	}
+
+	r := generator.NewHTTPHandler(pool, riverClient)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -112,26 +107,5 @@ func main() {
 	defer riverCancel()
 	if err := riverClient.Stop(riverCtx); err != nil {
 		zap.L().Warn("failed to stop river client cleanly", zap.Error(err))
-	}
-}
-
-// generateHandler enqueues a GenerateJobArgs job. Returns 202 if enqueued,
-// 409 if a "generate" job is already pending or running (see
-// GenerateJobArgs.InsertOpts).
-func generateHandler(riverClient *river.Client[pgx.Tx]) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		res, err := riverClient.Insert(r.Context(), generator.GenerateJobArgs{}, nil)
-		if err != nil {
-			zap.L().Error("failed to enqueue generate job", zap.Error(err))
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-
-		if res.UniqueSkippedAsDuplicate {
-			w.WriteHeader(http.StatusConflict)
-			return
-		}
-
-		w.WriteHeader(http.StatusAccepted)
 	}
 }

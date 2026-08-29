@@ -85,11 +85,11 @@ func parseListParams(r *http.Request) (problems.ListParams, error) {
 type problemFetcher func(ctx context.Context, id uuid.UUID, language string) (*getProblemResponse, error)
 
 type getProblemResponse struct {
-	ID         uuid.UUID            `json:"id"`
-	Domain     string               `json:"domain"`
-	Difficulty string               `json:"difficulty"`
-	TaskTypes  string               `json:"task_types"`
-	Language   string               `json:"language"`
+	ID         uuid.UUID              `json:"id"`
+	Domain     string                 `json:"domain"`
+	Difficulty string                 `json:"difficulty"`
+	TaskTypes  string                 `json:"task_types"`
+	Language   string                 `json:"language"`
 	Files      []problems.ProblemFile `json:"files"`
 }
 

@@ -1,6 +1,7 @@
 describe('App', () => {
-  it('loads and shows the get started heading', () => {
+  it('loads the Onsite smoke screen', () => {
     cy.visit('/')
-    cy.contains('Get started')
+    cy.contains('Practice reading codebases like an engineer.')
+    cy.contains('Browse problems')
   })
 })

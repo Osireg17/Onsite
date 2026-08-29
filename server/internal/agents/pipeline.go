@@ -2,9 +2,10 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
-	"sync"
+	"time"
 
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
@@ -12,6 +13,8 @@ import (
 	"github.com/osiobomighie/onsite/server/internal/qa"
 	"github.com/zendev-sh/goai/provider"
 )
+
+const llmStageTimeout = 4 * time.Minute
 
 // GeneratePipeline runs the full content-generation pipeline for one sampled
 // seed: a reference implementation, followed by transform and test-suite
@@ -34,34 +37,35 @@ import (
 //     fails the wrong tests) is reported in the returned qa.Result, not as
 //     an error.
 func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0Client *judge0.Client, seed generation.SeedParams) ([]problems.ProblemFile, qa.Result, error) {
-	referenceFiles, err := GenerateReference(ctx, model, seed)
+	var referenceFiles []problems.ProblemFile
+	err := runLLMStage(ctx, "reference implementation generation", llmStageTimeout, func(stageCtx context.Context) error {
+		var generateErr error
+		referenceFiles, generateErr = GenerateReference(stageCtx, model, seed)
+		return generateErr
+	})
 	if err != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: reference implementation generation failed: %w", err)
+		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
 	var (
-		transformResult            TransformResult
-		testSuiteResult            TestSuiteResult
-		transformErr, testSuiteErr error
-		wg                         sync.WaitGroup
+		transformResult TransformResult
+		testSuiteResult TestSuiteResult
 	)
 
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		transformResult, transformErr = GenerateTransform(ctx, model, cloneFiles(referenceFiles), seed.TaskTypes, seed.Difficulty)
-	}()
-	go func() {
-		defer wg.Done()
-		testSuiteResult, testSuiteErr = GenerateTestSuite(ctx, model, cloneFiles(referenceFiles))
-	}()
-	wg.Wait()
-
-	if transformErr != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: transform generation failed: %w", transformErr)
-	}
-	if testSuiteErr != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: test suite generation failed: %w", testSuiteErr)
+	err = runParallelLLMStages(ctx, llmStageTimeout,
+		func(stageCtx context.Context) error {
+			var generateErr error
+			transformResult, generateErr = GenerateTransform(stageCtx, model, cloneFiles(referenceFiles), seed.TaskTypes, seed.Difficulty)
+			return generateErr
+		},
+		func(stageCtx context.Context) error {
+			var generateErr error
+			testSuiteResult, generateErr = GenerateTestSuite(stageCtx, model, cloneFiles(referenceFiles))
+			return generateErr
+		},
+	)
+	if err != nil {
+		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
 	if err := validateMethodAlignment(transformResult.ChangedMethods, testSuiteResult.MethodTests); err != nil {
@@ -79,6 +83,48 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 	}
 
 	return mergedFiles, harnessResult, nil
+}
+
+// runLLMStage gives one model-backed pipeline stage a bounded share of the
+// job's total timeout. A parent deadline remains authoritative when it is
+// sooner than the stage deadline.
+func runLLMStage(ctx context.Context, name string, timeout time.Duration, generate func(context.Context) error) error {
+	parentDeadline, hasParentDeadline := ctx.Deadline()
+	stageDeadline := time.Now().Add(timeout)
+	stageCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	err := generate(stageCtx)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(stageCtx.Err(), context.DeadlineExceeded) && (!hasParentDeadline || stageDeadline.Before(parentDeadline)) {
+		return fmt.Errorf("%s timed out after %s: %w", name, timeout, err)
+	}
+	return fmt.Errorf("%s failed: %w", name, err)
+}
+
+// runParallelLLMStages cancels the sibling as soon as either stage fails. It
+// returns the first observed failure rather than a cancellation propagated
+// from the sibling, preserving the operator-facing root cause.
+func runParallelLLMStages(ctx context.Context, timeout time.Duration, transform, testSuite func(context.Context) error) error {
+	parallelCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	type result struct{ err error }
+	results := make(chan result, 2)
+	go func() { results <- result{err: runLLMStage(parallelCtx, "transform generation", timeout, transform)} }()
+	go func() { results <- result{err: runLLMStage(parallelCtx, "test suite generation", timeout, testSuite)} }()
+
+	first := <-results
+	if first.err != nil {
+		cancel()
+		<-results
+		return first.err
+	}
+
+	second := <-results
+	return second.err
 }
 
 // validateMethodAlignment checks that every method the transform agent

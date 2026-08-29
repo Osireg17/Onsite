@@ -6,6 +6,7 @@ package generator
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,17 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/zendev-sh/goai/provider"
 	"go.uber.org/zap"
+)
+
+const (
+	// RunTimeout covers the complete generation workload, including its LLM
+	// stages and QA harness. Terminal failure persistence has its own bounded
+	// context so an expired workload context cannot hide the diagnostic.
+	RunTimeout = 15 * time.Minute
+
+	// failurePersistenceTimeout is deliberately independent of the River job
+	// context, which may already have expired when a failure is recorded.
+	failurePersistenceTimeout = 10 * time.Second
 )
 
 // GenerateJobArgs triggers one run of the generation pipeline. RunID links
@@ -71,6 +83,10 @@ func NewWorker(model provider.LanguageModel, judge0Client *judge0.Client, pool *
 	}
 }
 
+// Timeout overrides River's client-level default for this expensive,
+// multi-stage job.
+func (*Worker) Timeout(*river.Job[GenerateJobArgs]) time.Duration { return RunTimeout }
+
 func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) error {
 	seed := generation.Sample()
 	if err := MarkRunning(ctx, w.pool, job.Args.RunID, seed); err != nil {
@@ -111,8 +127,15 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 }
 
 func (w *Worker) fail(ctx context.Context, runID uuid.UUID, cause error) error {
-	if err := MarkFailed(ctx, w.pool, runID, cause.Error()); err != nil {
+	persistenceCtx, cancel := failurePersistenceContext()
+	defer cancel()
+
+	if err := MarkFailed(persistenceCtx, w.pool, runID, cause.Error()); err != nil {
 		return fmt.Errorf("%w; generator: recording failure: %v", cause, err)
 	}
 	return cause
+}
+
+func failurePersistenceContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), failurePersistenceTimeout)
 }

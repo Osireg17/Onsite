@@ -27,11 +27,12 @@
 
   --brand-accent: #a3b7d8;
   --brand-accent-foreground: #1e2b42;
+  --brand-accent-text: oklch(0.38 0.09 255);
   --pass: oklch(0.52 0.15 150);
   --fail: oklch(0.58 0.2 25);
   --difficulty-easy: oklch(0.52 0.15 150);
   --difficulty-medium: oklch(0.68 0.15 80);
-  --difficulty-hard: oklch(0.58 0.2 25);
+  --difficulty-hard: oklch(0.65 0.18 28);
 
   --radius: 0.625rem;
   --sidebar: oklch(0.98 0.01 250);
@@ -64,6 +65,7 @@
   --border: oklch(1 0 0 / 12%);
   --ring: #a3b7d8;
   --brand-accent-foreground: #1e2b42;
+  --brand-accent-text: #a3b7d8;
   --sidebar: oklch(0.2 0.03 255);
   --sidebar-foreground: oklch(0.95 0.015 250);
   --sidebar-primary: #a3b7d8;
@@ -96,6 +98,7 @@
   --color-ring: var(--ring);
   --color-brand-accent: var(--brand-accent);
   --color-brand-accent-foreground: var(--brand-accent-foreground);
+  --color-brand-accent-text: var(--brand-accent-text);
   --color-pass: var(--pass);
   --color-fail: var(--fail);
   --color-difficulty-easy: var(--difficulty-easy);

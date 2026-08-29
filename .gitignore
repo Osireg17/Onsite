@@ -1,5 +1,7 @@
 # Go
 /server/bin/
+/server/api
+/server/generator
 *.exe
 *.test
 *.out

@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/osiobomighie/onsite/server/internal/logging"
+	"github.com/osiobomighie/onsite/server/internal/postgres"
 	"go.uber.org/zap"
 )
 
@@ -22,6 +23,17 @@ func main() {
 	}
 	defer func() { _ = logger.Sync() }()
 
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		zap.L().Fatal("DATABASE_URL is required")
+	}
+
+	pool, err := postgres.NewPool(context.Background(), dbURL)
+	if err != nil {
+		zap.L().Fatal("failed to connect to database", zap.Error(err))
+	}
+	defer pool.Close()
+
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +43,7 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
+	r.Get("/problems", listProblemsHandler(pool))
 
 	port := os.Getenv("PORT")
 	if port == "" {

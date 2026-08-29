@@ -70,7 +70,20 @@ Trigger a generation run once it's up:
 curl -i -X POST http://localhost:3001/generate
 ```
 
-Returns `202 Accepted` if a job was enqueued, `409 Conflict` if one is already pending or running (only one generation job runs at a time).
+Returns `202 Accepted` with a generation run ID and status URL. Only one
+generation run can be queued or running at once; a concurrent request returns
+`409 Conflict` with the active run's ID and status URL.
+
+Inspect a run at any point with the URL returned from `POST /generate`:
+
+```sh
+curl -i http://localhost:3001/generate/<run-id>
+```
+
+The response reports `queued`, `running`, `succeeded`, `rejected`, or
+`failed`. Rejected runs include QA reasons and categories; failed runs include
+the pipeline or infrastructure error. Rejected generated files are not stored.
+Both generator endpoints are temporarily unauthenticated until Clerk is added.
 
 **5. `web` (from `/web`):**
 

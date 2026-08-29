@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osiobomighie/onsite/server/internal/agents"
 	"github.com/osiobomighie/onsite/server/internal/generation"
@@ -19,10 +20,12 @@ import (
 	"go.uber.org/zap"
 )
 
-// GenerateJobArgs triggers one run of the generation pipeline: sample a
-// fresh seed, generate, and save if it passes the QA harness gate. No
-// payload — every run samples its own seed rather than accepting one.
-type GenerateJobArgs struct{}
+// GenerateJobArgs triggers one run of the generation pipeline. RunID links
+// the asynchronous River execution to its durable, application-visible run
+// record.
+type GenerateJobArgs struct {
+	RunID uuid.UUID `json:"run_id"`
+}
 
 func (GenerateJobArgs) Kind() string { return "generate" }
 
@@ -32,10 +35,10 @@ func (GenerateJobArgs) Kind() string { return "generate" }
 // rejected rather than queued.
 func (GenerateJobArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{
-		// Each attempt is a real LLM spend, so cap retries well below river's
-		// default (25) rather than let a persistently-failing seed burn cost
-		// unattended.
-		MaxAttempts: 3,
+		// A pipeline failure is made visible immediately. Operators can inspect
+		// the terminal diagnostic and explicitly start a fresh run instead of
+		// spending on hidden retries.
+		MaxAttempts: 1,
 		UniqueOpts: river.UniqueOpts{
 			ByState: []rivertype.JobState{
 				rivertype.JobStateAvailable,
@@ -70,6 +73,9 @@ func NewWorker(model provider.LanguageModel, judge0Client *judge0.Client, pool *
 
 func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) error {
 	seed := generation.Sample()
+	if err := MarkRunning(ctx, w.pool, job.Args.RunID, seed); err != nil {
+		return fmt.Errorf("generator: marking run running: %w", err)
+	}
 
 	zap.L().Info("sampled seed",
 		zap.String("domain", string(seed.Domain)),
@@ -79,13 +85,13 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 
 	files, harnessResult, err := agents.GeneratePipeline(ctx, w.model, w.judge0, seed)
 	if err != nil {
-		return fmt.Errorf("generator: pipeline failed: %w", err)
+		return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: pipeline failed: %w", err))
 	}
 
 	if !harnessResult.Passed {
 		zap.L().Warn("generated problem failed the QA harness gate", zap.Strings("reasons", harnessResult.Reasons))
-		if dumpErr := dumpFiles(files); dumpErr != nil {
-			zap.L().Warn("failed to dump rejected generation's files for inspection", zap.Error(dumpErr))
+		if err := MarkRejected(ctx, w.pool, job.Args.RunID, harnessResult); err != nil {
+			return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: recording QA rejection: %w", err))
 		}
 		return nil
 	}
@@ -93,9 +99,20 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 
 	problemID, err := problems.SaveAccepted(ctx, w.pool, w.bucket, seed, files)
 	if err != nil {
-		return fmt.Errorf("generator: saving accepted problem: %w", err)
+		return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: saving accepted problem: %w", err))
+	}
+
+	if err := MarkSucceeded(ctx, w.pool, job.Args.RunID, problemID); err != nil {
+		return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: recording accepted problem: %w", err))
 	}
 
 	zap.L().Info("saved accepted problem", zap.String("problem_id", problemID.String()))
 	return nil
+}
+
+func (w *Worker) fail(ctx context.Context, runID uuid.UUID, cause error) error {
+	if err := MarkFailed(ctx, w.pool, runID, cause.Error()); err != nil {
+		return fmt.Errorf("%w; generator: recording failure: %v", cause, err)
+	}
+	return cause
 }

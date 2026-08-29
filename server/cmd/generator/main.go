@@ -48,7 +48,7 @@ func main() {
 		zap.L().Fatal("failed to connect to bucket", zap.Error(err))
 	}
 
-	model := openai.Chat("gpt-5.6-sol")
+	model := openai.Chat("gpt-5.6-terra")
 	judge0Client := judge0.NewClient(os.Getenv("JUDGE0_BASE_URL"), os.Getenv("JUDGE0_API_KEY"))
 
 	worker := generator.NewWorker(model, judge0Client, pool, bucket)

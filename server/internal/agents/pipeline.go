@@ -14,7 +14,7 @@ import (
 	"github.com/zendev-sh/goai/provider"
 )
 
-const llmStageTimeout = 4 * time.Minute
+const llmStageTimeout = 5 * time.Minute
 
 // GeneratePipeline runs the full content-generation pipeline for one sampled
 // seed: a reference implementation, followed by transform and test-suite

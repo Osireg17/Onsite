@@ -25,7 +25,7 @@ const (
 	// RunTimeout covers the complete generation workload, including its LLM
 	// stages and QA harness. Terminal failure persistence has its own bounded
 	// context so an expired workload context cannot hide the diagnostic.
-	RunTimeout = 15 * time.Minute
+	RunTimeout = 20 * time.Minute
 
 	// failurePersistenceTimeout is deliberately independent of the River job
 	// context, which may already have expired when a failure is recorded.

@@ -4,15 +4,55 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/zendev-sh/goai"
 )
+
+func TestRunLLMStageLabelsItsOwnTimeout(t *testing.T) {
+	err := runLLMStage(context.Background(), "test suite generation", time.Millisecond, func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "test suite generation timed out after 1ms") {
+		t.Fatalf("error = %q, want a named stage timeout", err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want context deadline exceeded", err)
+	}
+}
+
+func TestRunParallelLLMStagesCancelsSiblingAndReturnsOriginalFailure(t *testing.T) {
+	siblingCancelled := make(chan struct{})
+	want := errors.New("test suite provider failure")
+
+	err := runParallelLLMStages(context.Background(), time.Second,
+		func(ctx context.Context) error {
+			<-ctx.Done()
+			close(siblingCancelled)
+			return ctx.Err()
+		},
+		func(context.Context) error { return want },
+	)
+	if !errors.Is(err, want) {
+		t.Fatalf("error = %v, want original test-suite failure", err)
+	}
+	select {
+	case <-siblingCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("transform sibling was not cancelled")
+	}
+}
 
 // pipelinePassingOutput and pipelineFailingOutput are the QA harness's
 // stdouts for the reference run (must pass) and the starter run (must fail

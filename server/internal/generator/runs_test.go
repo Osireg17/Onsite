@@ -1,11 +1,41 @@
 package generator
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river/rivertype"
 )
+
+func TestWorkerTimeoutIsFifteenMinutes(t *testing.T) {
+	worker := &Worker{}
+	if got := worker.Timeout(nil); got != 15*time.Minute {
+		t.Fatalf("Worker.Timeout() = %s, want 15m", got)
+	}
+}
+
+func TestFailurePersistenceContextIsIndependentAndBounded(t *testing.T) {
+	workCtx, cancelWork := context.WithCancel(context.Background())
+	cancelWork()
+	if workCtx.Err() == nil {
+		t.Fatal("expected cancelled work context")
+	}
+
+	persistenceCtx, cancelPersistence := failurePersistenceContext()
+	defer cancelPersistence()
+	if persistenceCtx.Err() != nil {
+		t.Fatalf("failure persistence context unexpectedly ended: %v", persistenceCtx.Err())
+	}
+	deadline, ok := persistenceCtx.Deadline()
+	if !ok {
+		t.Fatal("failure persistence context has no deadline")
+	}
+	if remaining := time.Until(deadline); remaining <= 0 || remaining > failurePersistenceTimeout {
+		t.Fatalf("failure persistence deadline has %s remaining, want (0, %s]", remaining, failurePersistenceTimeout)
+	}
+}
 
 func TestGenerateJobArgs_InsertOptsUsesOneAttemptAndActiveStates(t *testing.T) {
 	opts := (GenerateJobArgs{}).InsertOpts()

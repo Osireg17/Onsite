@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -56,6 +57,34 @@ func (c *Client) Upload(ctx context.Context, key string, content []byte) error {
 		return fmt.Errorf("storage: uploading %q: %w", key, err)
 	}
 	return nil
+}
+
+// maxObjectBytes is the largest object GetObject will read into memory.
+// Problem files are code — 1 MiB per file is already very generous.
+const maxObjectBytes = 1 << 20 // 1 MiB
+
+// GetObject fetches the bytes stored at key from the bucket. It returns an
+// error if the object exceeds maxObjectBytes, so callers cannot inadvertently
+// exhaust server memory on a large or malformed object.
+func (c *Client) GetObject(ctx context.Context, key string) ([]byte, error) {
+	out, err := c.s3.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(c.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: getting %q: %w", key, err)
+	}
+	defer func() { _ = out.Body.Close() }()
+	// Read one byte past the limit so we can detect an oversize object
+	// without reading the whole thing into memory first.
+	data, err := io.ReadAll(io.LimitReader(out.Body, maxObjectBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("storage: reading %q: %w", key, err)
+	}
+	if int64(len(data)) > maxObjectBytes {
+		return nil, fmt.Errorf("storage: object %q exceeds maximum size (%d bytes)", key, maxObjectBytes)
+	}
+	return data, nil
 }
 
 // Delete removes every object in keys, on a best-effort basis: it does not

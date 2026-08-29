@@ -11,9 +11,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
 	"github.com/osiobomighie/onsite/server/internal/problems"
+	"github.com/osiobomighie/onsite/server/internal/storage"
 	"go.uber.org/zap"
 )
 
@@ -35,6 +37,18 @@ func main() {
 	}
 	defer pool.Close()
 
+	storageClient, err := storage.NewClient(
+		context.Background(),
+		os.Getenv("STORAGE_ENDPOINT"),
+		os.Getenv("STORAGE_REGION"),
+		os.Getenv("STORAGE_BUCKET"),
+		os.Getenv("STORAGE_ACCESS_KEY_ID"),
+		os.Getenv("STORAGE_SECRET_ACCESS_KEY"),
+	)
+	if err != nil {
+		zap.L().Fatal("failed to connect to storage", zap.Error(err))
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +60,29 @@ func main() {
 	})
 	r.Get("/problems", listProblemsHandler(func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error) {
 		return problems.ListProblems(ctx, pool, params)
+	}))
+	r.Get("/problems/{id}", getProblemHandler(func(ctx context.Context, id uuid.UUID, language string) (*getProblemResponse, error) {
+		variant, err := problems.GetProblemVariant(ctx, pool, id, language)
+		if err != nil {
+			return nil, err
+		}
+		files := make([]problems.ProblemFile, len(variant.Manifest))
+		for i, m := range variant.Manifest {
+			content, err := storageClient.GetObject(ctx, m.ObjectKey)
+			if err != nil {
+				return nil, err
+			}
+			files[i] = problems.ProblemFile{Path: m.Path, Role: m.Role, Content: string(content)}
+		}
+		p := variant.Problem
+		return &getProblemResponse{
+			ID:         p.ID,
+			Domain:     p.Domain,
+			Difficulty: p.Difficulty,
+			TaskTypes:  p.TaskTypes,
+			Language:   variant.Language,
+			Files:      files,
+		}, nil
 	}))
 
 	port := os.Getenv("PORT")

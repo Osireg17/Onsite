@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -73,6 +74,70 @@ func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Clien
 	}
 
 	return problemID, nil
+}
+
+// Problem is one row from the problems table, returned by list queries.
+type Problem struct {
+	ID         uuid.UUID `json:"id"`
+	Domain     string    `json:"domain"`
+	TaskTypes  string    `json:"task_types"`
+	Difficulty string    `json:"difficulty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// ListParams controls which problems ListProblems returns and how they are
+// paged. Nil filter fields match all values for that dimension.
+type ListParams struct {
+	Difficulty *string // nil = all difficulties
+	Domain     *string // nil = all domains
+	Limit      int     // must be > 0 and <= 100
+	Offset     int     // must be >= 0
+}
+
+// ListProblems returns one page of problems matching params, along with the
+// total count of matching rows (ignoring Limit/Offset) so callers can derive
+// the total number of pages without a separate request.
+//
+// Preconditions:
+//   - params.Limit > 0
+//   - params.Offset >= 0
+//
+// Signals:
+//   - DB error → error wrapping the cause
+func ListProblems(ctx context.Context, pool *pgxpool.Pool, params ListParams) ([]Problem, int, error) {
+	const filterClause = ` WHERE ($1::text IS NULL OR difficulty = $1) AND ($2::text IS NULL OR domain = $2)`
+
+	var total int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM problems`+filterClause,
+		params.Difficulty, params.Domain,
+	).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("listing problems: counting: %w", err)
+	}
+
+	rows, err := pool.Query(ctx,
+		`SELECT id, domain, task_types, difficulty, created_at FROM problems`+filterClause+
+			` ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`,
+		params.Difficulty, params.Domain, params.Limit, params.Offset,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("listing problems: querying: %w", err)
+	}
+	defer rows.Close()
+
+	result := []Problem{}
+	for rows.Next() {
+		var p Problem
+		if err := rows.Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.CreatedAt); err != nil {
+			return nil, 0, fmt.Errorf("listing problems: scanning row: %w", err)
+		}
+		result = append(result, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("listing problems: iterating rows: %w", err)
+	}
+
+	return result, total, nil
 }
 
 // objectKey builds the bucket key a problem's file is stored under.

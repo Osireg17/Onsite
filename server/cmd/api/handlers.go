@@ -1,12 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"go.uber.org/zap"
@@ -76,6 +76,11 @@ func parseListParams(r *http.Request) (problems.ListParams, error) {
 	return params, nil
 }
 
+// problemLister is the repository call the handler depends on. Using a
+// function type rather than the pool directly keeps the handler testable
+// without a live database.
+type problemLister func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error)
+
 type listProblemsResponse struct {
 	Data   []problems.Problem `json:"data"`
 	Total  int                `json:"total"`
@@ -83,7 +88,7 @@ type listProblemsResponse struct {
 	Offset int                `json:"offset"`
 }
 
-func listProblemsHandler(pool *pgxpool.Pool) http.HandlerFunc {
+func listProblemsHandler(lister problemLister) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		params, err := parseListParams(r)
 		if err != nil {
@@ -91,7 +96,7 @@ func listProblemsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		probs, total, err := problems.ListProblems(r.Context(), pool, params)
+		probs, total, err := lister(r.Context(), params)
 		if err != nil {
 			zap.L().Error("list problems failed", zap.Error(err))
 			http.Error(w, "internal server error", http.StatusInternalServerError)

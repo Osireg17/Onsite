@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
+	"github.com/osiobomighie/onsite/server/internal/problems"
 	"go.uber.org/zap"
 )
 
@@ -43,7 +44,9 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
-	r.Get("/problems", listProblemsHandler(pool))
+	r.Get("/problems", listProblemsHandler(func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error) {
+		return problems.ListProblems(ctx, pool, params)
+	}))
 
 	port := os.Getenv("PORT")
 	if port == "" {

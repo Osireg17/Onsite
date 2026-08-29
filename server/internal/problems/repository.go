@@ -117,7 +117,7 @@ func ListProblems(ctx context.Context, pool *pgxpool.Pool, params ListParams) ([
 
 	rows, err := pool.Query(ctx,
 		`SELECT id, domain, task_types, difficulty, created_at FROM problems`+filterClause+
-			` ORDER BY created_at DESC LIMIT $3 OFFSET $4`,
+			` ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`,
 		params.Difficulty, params.Domain, params.Limit, params.Offset,
 	)
 	if err != nil {

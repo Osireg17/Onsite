@@ -212,19 +212,21 @@ func TestListProblems_Pagination(t *testing.T) {
 func TestListProblems_EmptyResult(t *testing.T) {
 	pool, ctx := newTestPool(t)
 
-	// Filter for a combination that's extremely unlikely to exist.
+	// The domain column has no CHECK constraint, so we can pass an arbitrary
+	// value that no generated problem can ever carry. A fresh UUID guarantees
+	// zero matches even if the shared corpus grows.
+	nonce := uuid.New().String()
+
 	probs, total, err := ListProblems(ctx, pool, ListParams{
-		Difficulty: ptr("easy"),
-		Domain:     ptr("real-estate"),
-		Limit:      20,
-		Offset:     0,
+		Domain: &nonce,
+		Limit:  20,
+		Offset: 0,
 	})
 	if err != nil {
 		t.Fatalf("ListProblems failed: %v", err)
 	}
 	if total != 0 {
-		// Corpus may have seeded data — skip rather than fail.
-		t.Skipf("corpus already has easy real-estate problems (%d); skipping empty-result assertion", total)
+		t.Errorf("expected total=0, got %d", total)
 	}
 	if probs == nil {
 		t.Error("expected non-nil empty slice, got nil")

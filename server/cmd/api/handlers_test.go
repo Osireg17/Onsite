@@ -1,9 +1,19 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/osiobomighie/onsite/server/internal/problems"
 )
+
+// --- parseListParams unit tests ---
 
 func TestParseListParams_Defaults(t *testing.T) {
 	r := httptest.NewRequest("GET", "/problems", nil)
@@ -94,5 +104,94 @@ func TestParseListParams_NegativeOffset(t *testing.T) {
 	_, err := parseListParams(r)
 	if err == nil {
 		t.Fatal("expected an error for offset=-1, got nil")
+	}
+}
+
+// --- listProblemsHandler HTTP contract tests ---
+
+func stubLister(probs []problems.Problem, total int, err error) problemLister {
+	return func(_ context.Context, _ problems.ListParams) ([]problems.Problem, int, error) {
+		return probs, total, err
+	}
+}
+
+func TestListProblemsHandler_200WithData(t *testing.T) {
+	now := time.Now()
+	stub := []problems.Problem{
+		{ID: uuid.New(), Domain: "fintech", TaskTypes: "bug-fix", Difficulty: "easy", CreatedAt: now},
+	}
+	handler := listProblemsHandler(stubLister(stub, 1, nil))
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/problems", nil)
+	handler.ServeHTTP(w, r)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("expected Content-Type application/json, got %q", ct)
+	}
+
+	var resp listProblemsResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if resp.Total != 1 {
+		t.Errorf("expected total=1, got %d", resp.Total)
+	}
+	if resp.Limit != 20 {
+		t.Errorf("expected limit=20 (default), got %d", resp.Limit)
+	}
+	if resp.Offset != 0 {
+		t.Errorf("expected offset=0, got %d", resp.Offset)
+	}
+	if len(resp.Data) != 1 {
+		t.Errorf("expected 1 problem in data, got %d", len(resp.Data))
+	}
+}
+
+func TestListProblemsHandler_200EmptyData(t *testing.T) {
+	handler := listProblemsHandler(stubLister([]problems.Problem{}, 0, nil))
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/problems", nil)
+	handler.ServeHTTP(w, r)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+
+	// data must be [] not null in JSON.
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(w.Body).Decode(&raw); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if string(raw["data"]) != "[]" {
+		t.Errorf("expected data=[], got %s", raw["data"])
+	}
+}
+
+func TestListProblemsHandler_400OnBadParam(t *testing.T) {
+	handler := listProblemsHandler(stubLister(nil, 0, nil))
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/problems?difficulty=extreme", nil)
+	handler.ServeHTTP(w, r)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestListProblemsHandler_500OnRepositoryError(t *testing.T) {
+	handler := listProblemsHandler(stubLister(nil, 0, errors.New("db down")))
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/problems", nil)
+	handler.ServeHTTP(w, r)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", w.Code)
 	}
 }

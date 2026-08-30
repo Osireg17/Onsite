@@ -1,5 +1,4 @@
 import { Braces } from 'lucide-react'
-import { Link } from '@tanstack/react-router'
 import { Badge } from '@/components/ui/badge'
 
 export function Footer() {

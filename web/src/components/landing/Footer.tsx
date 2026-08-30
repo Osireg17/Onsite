@@ -12,16 +12,10 @@ export function Footer() {
         </div>
         <nav className="flex items-center gap-6">
           <a
-            href="#"
+            href="/#how-it-works"
             className="text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
-            Problems
-          </a>
-          <a
-            href="#"
-            className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-          >
-            About
+            How it works
           </a>
         </nav>
       </div>

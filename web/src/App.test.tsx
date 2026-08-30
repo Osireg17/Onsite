@@ -8,7 +8,7 @@ describe('App', () => {
 
     expect(
       screen.getByRole('heading', {
-        name: 'Practice reading codebases like an engineer.',
+        name: 'Practice the interviews that actually look like your job',
       }),
     ).toBeInTheDocument()
     expect(

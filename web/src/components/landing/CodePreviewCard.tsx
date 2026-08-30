@@ -26,19 +26,24 @@ export function CodePreviewCard() {
     </>,
     <>
       {'    '}
-      <Str>{'"""Return the price after applying a percentage discount."""'}</Str>
+      <Str>
+        {'"""Return the price after applying a percentage discount."""'}
+      </Str>
     </>,
     <>
       {'    '}
-      <Kw>if</Kw> percent_off {'<'} <Num>0</Num> <Kw>or</Kw> percent_off {'>'} <Num>100</Num>:
+      <Kw>if</Kw> percent_off {'<'} <Num>0</Num> <Kw>or</Kw> percent_off {'>'}{' '}
+      <Num>100</Num>:
     </>,
     <>
       {'        '}
-      <Kw>raise</Kw> ValueError(<Str>"percent_off must be between 0 and 100"</Str>)
+      <Kw>raise</Kw> ValueError(
+      <Str>"percent_off must be between 0 and 100"</Str>)
     </>,
     <>
       {'    '}
-      <Kw>return</Kw> <Kw>round</Kw>(price * (<Num>1</Num> - percent_off / <Num>100</Num>), <Num>2</Num>)
+      <Kw>return</Kw> <Kw>round</Kw>(price * (<Num>1</Num> - percent_off /{' '}
+      <Num>100</Num>), <Num>2</Num>)
     </>,
   ]
 
@@ -54,15 +59,16 @@ export function CodePreviewCard() {
           <span className="text-sm text-muted-foreground">pricing.py</span>
         </div>
         <Badge className="gap-1 border-pass/20 bg-pass/10 text-pass">
-          <Check className="size-3" />
-          3 of 3 tests passed
+          <Check className="size-3" />3 of 3 tests passed
         </Badge>
       </div>
       <div className="px-4 py-4">
         <pre className="font-mono text-sm">
           {lines.map((line, i) => (
             <div key={i} className="flex gap-4 leading-6">
-              <span className="w-4 select-none text-right text-muted-foreground/50">{i + 1}</span>
+              <span className="w-4 select-none text-right text-muted-foreground/50">
+                {i + 1}
+              </span>
               <span>{line}</span>
             </div>
           ))}

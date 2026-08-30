@@ -10,13 +10,22 @@ export function Nav() {
           <span className="font-semibold">Onsite</span>
         </div>
         <nav className="hidden items-center gap-6 sm:flex">
-          <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <a
+            href="#"
+            className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
             Problems
           </a>
-          <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <a
+            href="#"
+            className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
             How it works
           </a>
-          <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <a
+            href="#"
+            className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
             Sign in
           </a>
         </nav>

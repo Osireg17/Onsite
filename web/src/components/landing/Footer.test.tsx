@@ -15,7 +15,11 @@ describe('Footer', () => {
 
   it('renders the nav links', () => {
     render(<Footer />)
-    expect(screen.getAllByRole('link', { name: 'Problems' })[0]).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: 'About' })[0]).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('link', { name: 'Problems' })[0],
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('link', { name: 'About' })[0],
+    ).toBeInTheDocument()
   })
 })

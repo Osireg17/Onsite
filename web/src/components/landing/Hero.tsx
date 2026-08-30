@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CodePreviewCard } from './CodePreviewCard'
@@ -19,10 +20,9 @@ export function Hero() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <Button size="lg">Browse problems</Button>
-          <Button size="lg" variant="ghost">
-            See it in action
-          </Button>
+          <Link to="/sign-in">
+            <Button size="lg">Get started</Button>
+          </Link>
         </div>
         <CodePreviewCard />
       </div>

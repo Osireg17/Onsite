@@ -21,17 +21,22 @@ describe('Landing page', () => {
 
   describe('Hero', () => {
     it('shows the main heading', () => {
-      cy.contains('h1', 'Practice the interviews that actually look like your job').should(
+      cy.contains(
+        'h1',
+        'Practice the interviews that actually look like your job',
+      ).should('be.visible')
+    })
+
+    it('shows the eyebrow badge', () => {
+      cy.contains('Codebase orientation interviews, made practiceable').should(
         'be.visible',
       )
     })
 
-    it('shows the eyebrow badge', () => {
-      cy.contains('Codebase orientation interviews, made practiceable').should('be.visible')
-    })
-
     it('shows the subheading', () => {
-      cy.contains('Read a real codebase, fix what\'s broken').should('be.visible')
+      cy.contains("Read a real codebase, fix what's broken").should(
+        'be.visible',
+      )
     })
 
     it('shows both CTA buttons', () => {

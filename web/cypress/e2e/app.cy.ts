@@ -1,7 +1,77 @@
-describe('App', () => {
-  it('loads the Onsite smoke screen', () => {
+describe('Landing page', () => {
+  beforeEach(() => {
     cy.visit('/')
-    cy.contains('Practice reading codebases like an engineer.')
-    cy.contains('Browse problems')
+  })
+
+  describe('Nav', () => {
+    it('shows the Onsite wordmark', () => {
+      cy.contains('Onsite').should('be.visible')
+    })
+
+    it('shows nav links', () => {
+      cy.contains('a', 'Problems').should('be.visible')
+      cy.contains('a', 'How it works').should('be.visible')
+      cy.contains('a', 'Sign in').should('be.visible')
+    })
+
+    it('shows the Start practicing CTA', () => {
+      cy.contains('button', 'Start practicing').should('be.visible')
+    })
+  })
+
+  describe('Hero', () => {
+    it('shows the main heading', () => {
+      cy.contains('h1', 'Practice the interviews that actually look like your job').should(
+        'be.visible',
+      )
+    })
+
+    it('shows the eyebrow badge', () => {
+      cy.contains('Codebase orientation interviews, made practiceable').should('be.visible')
+    })
+
+    it('shows the subheading', () => {
+      cy.contains('Read a real codebase, fix what\'s broken').should('be.visible')
+    })
+
+    it('shows both CTA buttons', () => {
+      cy.contains('button', 'Browse problems').should('be.visible')
+      cy.contains('button', 'See it in action').should('be.visible')
+    })
+  })
+
+  describe('Code preview card', () => {
+    it('shows the filename and passing tests badge', () => {
+      cy.contains('pricing.py').should('be.visible')
+      cy.contains('3 of 3 tests passed').should('be.visible')
+    })
+
+    it('shows the function name in the code', () => {
+      cy.contains('apply_discount').should('be.visible')
+    })
+  })
+
+  describe('Feature cards', () => {
+    it('shows all three card titles', () => {
+      cy.contains('Real multi-file codebases').should('be.visible')
+      cy.contains('Tests included, nothing hidden').should('be.visible')
+      cy.contains('New problems every week').should('be.visible')
+    })
+  })
+
+  describe('Footer', () => {
+    it('shows the wordmark and beta badge', () => {
+      cy.get('footer').within(() => {
+        cy.contains('Onsite').should('be.visible')
+        cy.contains('Free while in beta').should('be.visible')
+      })
+    })
+
+    it('shows footer links', () => {
+      cy.get('footer').within(() => {
+        cy.contains('a', 'Problems').should('be.visible')
+        cy.contains('a', 'About').should('be.visible')
+      })
+    })
   })
 })

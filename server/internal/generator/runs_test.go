@@ -9,10 +9,10 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
-func TestWorkerTimeoutIsFifteenMinutes(t *testing.T) {
+func TestWorkerTimeoutIsTwentyMinutes(t *testing.T) {
 	worker := &Worker{}
-	if got := worker.Timeout(nil); got != 15*time.Minute {
-		t.Fatalf("Worker.Timeout() = %s, want 15m", got)
+	if got := worker.Timeout(nil); got != 20*time.Minute {
+		t.Fatalf("Worker.Timeout() = %s, want 20m", got)
 	}
 }
 

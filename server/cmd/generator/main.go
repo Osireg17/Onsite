@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osiobomighie/onsite/server/internal/config"
 	"github.com/osiobomighie/onsite/server/internal/generator"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
@@ -21,6 +22,8 @@ import (
 )
 
 func main() {
+	config.LoadDotenv()
+
 	logger, err := logging.Init()
 	if err != nil {
 		panic(err)
@@ -38,11 +41,11 @@ func main() {
 	defer pool.Close()
 
 	bucket, err := storage.NewClient(ctx,
-		os.Getenv("RAILWAY_BUCKET_ENDPOINT"),
-		os.Getenv("RAILWAY_BUCKET_REGION"),
-		os.Getenv("RAILWAY_BUCKET_NAME"),
-		os.Getenv("RAILWAY_BUCKET_ACCESS_KEY_ID"),
-		os.Getenv("RAILWAY_BUCKET_SECRET_ACCESS_KEY"),
+		os.Getenv("BUCKET_ENDPOINT"),
+		os.Getenv("BUCKET_REGION"),
+		os.Getenv("BUCKET_NAME"),
+		os.Getenv("BUCKET_ACCESS_KEY_ID"),
+		os.Getenv("BUCKET_SECRET_ACCESS_KEY"),
 	)
 	if err != nil {
 		zap.L().Fatal("failed to connect to bucket", zap.Error(err))

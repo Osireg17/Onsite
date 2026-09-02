@@ -9,8 +9,14 @@
 # Node
 node_modules/
 dist/
+
+# Local env files — everything except the committed template
 .env
-.env.local
+.env.*
+!.env.example
+
+# Railway CLI (railway link state)
+.railway
 
 # OS
 .DS_Store

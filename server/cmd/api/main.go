@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/osiobomighie/onsite/server/internal/config"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	authMiddleware "github.com/osiobomighie/onsite/server/internal/middleware"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
@@ -22,6 +23,8 @@ import (
 )
 
 func main() {
+	config.LoadDotenv()
+
 	logger, err := logging.Init()
 	if err != nil {
 		panic(err)
@@ -47,11 +50,11 @@ func main() {
 
 	storageClient, err := storage.NewClient(
 		context.Background(),
-		os.Getenv("STORAGE_ENDPOINT"),
-		os.Getenv("STORAGE_REGION"),
-		os.Getenv("STORAGE_BUCKET"),
-		os.Getenv("STORAGE_ACCESS_KEY_ID"),
-		os.Getenv("STORAGE_SECRET_ACCESS_KEY"),
+		os.Getenv("BUCKET_ENDPOINT"),
+		os.Getenv("BUCKET_REGION"),
+		os.Getenv("BUCKET_NAME"),
+		os.Getenv("BUCKET_ACCESS_KEY_ID"),
+		os.Getenv("BUCKET_SECRET_ACCESS_KEY"),
 	)
 	if err != nil {
 		zap.L().Fatal("failed to connect to storage", zap.Error(err))

@@ -20,7 +20,7 @@ export function Hero() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <Link to="/sign-in">
+          <Link to="/sign-up/$" params={{ _splat: '' }}>
             <Button size="lg">Get started</Button>
           </Link>
         </div>

@@ -1,5 +1,6 @@
 import { Braces, Moon } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
+import { SignedIn, SignedOut, UserButton } from '@clerk/clerk-react'
 import { Button } from '@/components/ui/button'
 
 export function Nav() {
@@ -10,14 +11,16 @@ export function Nav() {
           <Braces className="size-5 text-primary" />
           <span className="font-semibold">Onsite</span>
         </Link>
-        <nav className="hidden items-center gap-6 sm:flex">
-          <a
-            href="/#how-it-works"
-            className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-          >
-            How it works
-          </a>
-        </nav>
+        <SignedOut>
+          <nav className="hidden items-center gap-6 sm:flex">
+            <a
+              href="/#how-it-works"
+              className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              How it works
+            </a>
+          </nav>
+        </SignedOut>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -25,9 +28,27 @@ export function Nav() {
           >
             <Moon className="size-4" />
           </button>
-          <Link to="/sign-in">
-            <Button size="sm">Start practicing</Button>
-          </Link>
+          <SignedOut>
+            <Link
+              to="/sign-in/$"
+              params={{ _splat: '' }}
+              className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:block"
+            >
+              Sign in
+            </Link>
+            <Link to="/sign-up/$" params={{ _splat: '' }}>
+              <Button size="sm">Start practicing</Button>
+            </Link>
+          </SignedOut>
+          <SignedIn>
+            <Link
+              to="/problems"
+              className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:block"
+            >
+              Problems
+            </Link>
+            <UserButton />
+          </SignedIn>
         </div>
       </div>
     </header>

@@ -119,7 +119,7 @@ var testSeed = generation.SeedParams{
 	Difficulty: generation.DifficultyEasy,
 }
 
-const validReferenceJSON = `{"files":[
+const validReferenceJSON = `{"title":"Rate Limiter Token Bucket","files":[
 	{"path":"main.py","content":"def add(a, b):\n    return a + b\n","role":"source"},
 	{"path":"README.md","content":"# Spec\n","role":"spec"}
 ]}`
@@ -127,12 +127,15 @@ const validReferenceJSON = `{"files":[
 func TestGenerateReference_SucceedsFirstTry(t *testing.T) {
 	model := &fakeModel{responses: []string{validReferenceJSON}}
 
-	files, err := GenerateReference(context.Background(), model, testSeed)
+	result, err := GenerateReference(context.Background(), model, testSeed)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(files) != 2 {
-		t.Fatalf("expected 2 files, got %d", len(files))
+	if len(result.Files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(result.Files))
+	}
+	if result.Title != "Rate Limiter Token Bucket" {
+		t.Fatalf("expected title to be propagated, got %q", result.Title)
 	}
 	if len(model.prompts) != 2 {
 		t.Fatalf("expected exactly 2 calls, got %d", len(model.prompts))
@@ -140,16 +143,16 @@ func TestGenerateReference_SucceedsFirstTry(t *testing.T) {
 }
 
 func TestGenerateReference_RetriesOnMissingSourceFile(t *testing.T) {
-	noSourceJSON := `{"files":[{"path":"README.md","content":"# Spec\n","role":"spec"}]}`
+	noSourceJSON := `{"title":"A Title","files":[{"path":"README.md","content":"# Spec\n","role":"spec"}]}`
 
 	model := &fakeModel{responses: []string{noSourceJSON, validReferenceJSON}}
 
-	files, err := GenerateReference(context.Background(), model, testSeed)
+	result, err := GenerateReference(context.Background(), model, testSeed)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
-	if len(files) != 2 {
-		t.Fatalf("expected 2 files, got %d", len(files))
+	if len(result.Files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(result.Files))
 	}
 	if len(model.prompts) != 3 {
 		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
@@ -159,8 +162,31 @@ func TestGenerateReference_RetriesOnMissingSourceFile(t *testing.T) {
 	}
 }
 
+func TestGenerateReference_RetriesOnEmptyTitle(t *testing.T) {
+	noTitleJSON := `{"title":"","files":[
+		{"path":"main.py","content":"pass\n","role":"source"},
+		{"path":"README.md","content":"# Spec\n","role":"spec"}
+	]}`
+
+	model := &fakeModel{responses: []string{noTitleJSON, validReferenceJSON}}
+
+	result, err := GenerateReference(context.Background(), model, testSeed)
+	if err != nil {
+		t.Fatalf("expected no error after shape-repair retry, got %v", err)
+	}
+	if result.Title == "" {
+		t.Fatal("expected the repaired result to carry a non-empty title")
+	}
+	if len(model.prompts) != 3 {
+		t.Fatalf("expected exactly 3 calls, got %d", len(model.prompts))
+	}
+	if !strings.Contains(model.prompts[1], "non-empty title") {
+		t.Fatalf("expected retry prompt to call out the missing title, got %q", model.prompts[1])
+	}
+}
+
 func TestGenerateReference_RetriesOnMissingSpecFile(t *testing.T) {
-	noSpecJSON := `{"files":[{"path":"main.py","content":"pass\n","role":"source"}]}`
+	noSpecJSON := `{"title":"A Title","files":[{"path":"main.py","content":"pass\n","role":"source"}]}`
 
 	model := &fakeModel{responses: []string{noSpecJSON, validReferenceJSON}}
 
@@ -304,22 +330,27 @@ func TestGenerateReference_SetsReasoningEffortFromDifficulty(t *testing.T) {
 }
 
 func TestValidateShape(t *testing.T) {
+	validFiles := []problems.ProblemFile{
+		{Path: "main.py", Content: "pass", Role: problems.RoleSource},
+		{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
+	}
+
 	tests := []struct {
 		name    string
 		files   []problems.ProblemFile
+		title   string
 		wantErr bool
 	}{
 		{
-			name: "valid shape",
-			files: []problems.ProblemFile{
-				{Path: "main.py", Content: "pass", Role: problems.RoleSource},
-				{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
-			},
+			name:    "valid shape",
+			files:   validFiles,
+			title:   "Rate Limiter Token Bucket",
 			wantErr: false,
 		},
 		{
 			name:    "no files",
 			files:   nil,
+			title:   "A Title",
 			wantErr: true,
 		},
 		{
@@ -327,6 +358,7 @@ func TestValidateShape(t *testing.T) {
 			files: []problems.ProblemFile{
 				{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
 			},
+			title:   "A Title",
 			wantErr: true,
 		},
 		{
@@ -334,6 +366,7 @@ func TestValidateShape(t *testing.T) {
 			files: []problems.ProblemFile{
 				{Path: "main.py", Content: "pass", Role: problems.RoleSource},
 			},
+			title:   "A Title",
 			wantErr: true,
 		},
 		{
@@ -343,6 +376,7 @@ func TestValidateShape(t *testing.T) {
 				{Path: "README.md", Content: "# Spec", Role: problems.RoleSpec},
 				{Path: "SPEC.md", Content: "# Spec 2", Role: problems.RoleSpec},
 			},
+			title:   "A Title",
 			wantErr: true,
 		},
 		{
@@ -351,13 +385,38 @@ func TestValidateShape(t *testing.T) {
 				{Path: "main.py", Content: "pass", Role: problems.RoleSource},
 				{Path: "main.py", Content: "# Spec", Role: problems.RoleSpec},
 			},
+			title:   "A Title",
 			wantErr: true,
+		},
+		{
+			name:    "empty title",
+			files:   validFiles,
+			title:   "",
+			wantErr: true,
+		},
+		{
+			name:    "whitespace-only title",
+			files:   validFiles,
+			title:   "   \t\n",
+			wantErr: true,
+		},
+		{
+			name:    "title over max length",
+			files:   validFiles,
+			title:   strings.Repeat("a", maxTitleLength+1),
+			wantErr: true,
+		},
+		{
+			name:    "title at max length",
+			files:   validFiles,
+			title:   strings.Repeat("a", maxTitleLength),
+			wantErr: false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateShape(tt.files)
+			err := validateShape(tt.files, tt.title)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("validateShape() error = %v, wantErr %v", err, tt.wantErr)
 			}

@@ -47,14 +47,25 @@ const maxConsistencyRetries = 3
 // referenceOutput is the schema GenerateStructured decodes the model's
 // response into.
 type referenceOutput struct {
+	Title string                 `json:"title"`
 	Files []problems.ProblemFile `json:"files"`
 }
 
+// ReferenceResult is GenerateReference's return value: the reference file set
+// alongside the problem's title. Mirrors TransformResult/TestSuiteResult's
+// shape (files plus the one piece of stage-specific metadata downstream
+// callers need).
+type ReferenceResult struct {
+	Title string
+	Files []problems.ProblemFile
+}
+
 // GenerateReference produces a correct multi-file Python reference
-// implementation plus a markdown spec for the given seed. The returned
-// artifact must also pass the LLM-based public-API consistency gate; execution
-// correctness is still verified later in the QA harness. Duplicate avoidance
-// and non-Python languages are not yet supported; seed carries no such input.
+// implementation, a markdown spec, and a short problem title for the given
+// seed. The returned artifact must also pass the LLM-based public-API
+// consistency gate; execution correctness is still verified later in the QA
+// harness. Duplicate avoidance and non-Python languages are not yet
+// supported; seed carries no such input.
 //
 // Preconditions:
 // - model must be a language model reachable via GenerateStructured.
@@ -62,6 +73,7 @@ type referenceOutput struct {
 // Constraints:
 //   - Returned files always include at least one problems.RoleSource file
 //     and exactly one problems.RoleSpec file, with no duplicate paths.
+//   - Title is non-empty.
 //
 // Side effects:
 // - None. Files are returned in memory only; nothing is persisted.
@@ -73,23 +85,23 @@ type referenceOutput struct {
 //     maxConsistencyRetries attempts → error containing the final mismatches.
 //   - Any error from generation.GenerateStructured (decode exhaustion,
 //     invalid API key, provider error, cancelled context) is returned as-is.
-func GenerateReference(ctx context.Context, model provider.LanguageModel, seed generation.SeedParams) ([]problems.ProblemFile, error) {
+func GenerateReference(ctx context.Context, model provider.LanguageModel, seed generation.SeedParams) (ReferenceResult, error) {
 	basePrompt := buildPrompt(seed)
 	currentPrompt := basePrompt
 	var lastConsistencyResult ConsistencyResult
 
 	for consistencyAttempt := 1; consistencyAttempt <= maxConsistencyRetries; consistencyAttempt++ {
-		files, err := generateReferenceWithShapeRetries(ctx, model, currentPrompt, seed)
+		result, err := generateReferenceWithShapeRetries(ctx, model, currentPrompt, seed)
 		if err != nil {
-			return nil, err
+			return ReferenceResult{}, err
 		}
 
-		consistency, err := CheckSpecCodeConsistency(ctx, model, files)
+		consistency, err := CheckSpecCodeConsistency(ctx, model, result.Files)
 		if err != nil {
-			return nil, fmt.Errorf("agents: spec-code consistency check failed on attempt %d: %w", consistencyAttempt, err)
+			return ReferenceResult{}, fmt.Errorf("agents: spec-code consistency check failed on attempt %d: %w", consistencyAttempt, err)
 		}
 		if consistency.Passed {
-			return files, nil
+			return result, nil
 		}
 
 		lastConsistencyResult = consistency
@@ -98,17 +110,17 @@ func GenerateReference(ctx context.Context, model provider.LanguageModel, seed g
 			zap.Int("max_attempts", maxConsistencyRetries),
 			zap.Strings("mismatches", consistency.Mismatches),
 		)
-		currentPrompt = consistencyRepairPrompt(basePrompt, files, consistency.Mismatches)
+		currentPrompt = consistencyRepairPrompt(basePrompt, result.Files, consistency.Mismatches)
 	}
 
-	return nil, fmt.Errorf(
+	return ReferenceResult{}, fmt.Errorf(
 		"agents: gave up producing a spec-code consistent reference implementation after %d attempts: %s",
 		maxConsistencyRetries,
 		strings.Join(lastConsistencyResult.Mismatches, "; "),
 	)
 }
 
-func generateReferenceWithShapeRetries(ctx context.Context, model provider.LanguageModel, prompt string, seed generation.SeedParams) ([]problems.ProblemFile, error) {
+func generateReferenceWithShapeRetries(ctx context.Context, model provider.LanguageModel, prompt string, seed generation.SeedParams) (ReferenceResult, error) {
 	basePrompt := prompt
 	currentPrompt := prompt
 	tracing := langfuse.WithTracing(
@@ -132,10 +144,10 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 	for attempt := 1; attempt <= maxShapeRetries; attempt++ {
 		result, err := generation.GenerateStructured[referenceOutput](ctx, model, currentPrompt, system, tracing, effort)
 		if err != nil {
-			return nil, err
+			return ReferenceResult{}, err
 		}
 
-		if shapeErr := validateShape(result.Files); shapeErr != nil {
+		if shapeErr := validateShape(result.Files, result.Title); shapeErr != nil {
 			zap.L().Warn("agents: reference implementation response failed shape validation",
 				zap.Int("attempt", attempt),
 				zap.Int("max_attempts", maxShapeRetries),
@@ -145,10 +157,10 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 			continue
 		}
 
-		return result.Files, nil
+		return ReferenceResult{Title: strings.TrimSpace(result.Title), Files: result.Files}, nil
 	}
 
-	return nil, fmt.Errorf("agents: gave up producing a valid reference implementation after %d attempts", maxShapeRetries)
+	return ReferenceResult{}, fmt.Errorf("agents: gave up producing a valid reference implementation after %d attempts", maxShapeRetries)
 }
 
 // buildPrompt describes the seed-specific task: domain, task-type
@@ -188,10 +200,15 @@ func complexityGuidance(difficulty generation.Difficulty) string {
 	}
 }
 
+// maxTitleLength bounds the title the model may return. Problem titles are
+// short labels ("Rate Limiter Token Bucket"), not descriptions — this catches
+// a model that ignores the prompt and writes a sentence instead.
+const maxTitleLength = 100
+
 // validateShape checks structural rules that a schema-valid response can
-// still violate: at least one source file, exactly one spec file, and no
-// duplicate paths.
-func validateShape(files []problems.ProblemFile) error {
+// still violate: at least one source file, exactly one spec file, no
+// duplicate paths, and a non-empty, reasonably short title.
+func validateShape(files []problems.ProblemFile, title string) error {
 	seenPaths := make(map[string]bool, len(files))
 	sourceCount := 0
 	specCount := 0
@@ -215,6 +232,11 @@ func validateShape(files []problems.ProblemFile) error {
 	}
 	if specCount != 1 {
 		return fmt.Errorf("expected exactly one file with role %q, got %d", problems.RoleSpec, specCount)
+	}
+	if trimmed := strings.TrimSpace(title); trimmed == "" {
+		return fmt.Errorf("expected a non-empty title, got none")
+	} else if len(trimmed) > maxTitleLength {
+		return fmt.Errorf("expected a title of at most %d characters, got %d", maxTitleLength, len(trimmed))
 	}
 
 	return nil

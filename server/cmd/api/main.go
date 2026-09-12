@@ -104,6 +104,7 @@ func main() {
 				Domain:     p.Domain,
 				Difficulty: p.Difficulty,
 				TaskTypes:  p.TaskTypes,
+				Title:      p.Title,
 				Language:   variant.Language,
 				Files:      files,
 			}, nil

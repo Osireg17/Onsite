@@ -57,7 +57,7 @@ type ProblemVariant struct {
 //   - Any f.Path fails problems.ValidPath → error, no upload attempted.
 //   - Bucket upload failure → error, uploaded files rolled back.
 //   - Postgres transaction failure → error, uploaded files rolled back.
-func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, seed generation.SeedParams, files []ProblemFile) (uuid.UUID, error) {
+func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, seed generation.SeedParams, title string, files []ProblemFile) (uuid.UUID, error) {
 	for _, f := range files {
 		if !ValidPath(f.Path) {
 			return uuid.Nil, fmt.Errorf("problems: invalid file path %q", f.Path)
@@ -80,7 +80,7 @@ func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Clien
 		manifest = append(manifest, ManifestEntry{Path: f.Path, Role: f.Role, ObjectKey: key})
 	}
 
-	if err := insertProblem(ctx, pool, problemID, seed, manifest); err != nil {
+	if err := insertProblem(ctx, pool, problemID, seed, title, manifest); err != nil {
 		bucket.Delete(ctx, uploadedKeys) //nolint:errcheck // best-effort rollback; failures are logged inside Delete
 		return uuid.Nil, fmt.Errorf("problems: saving problem: %w", err)
 	}
@@ -89,11 +89,16 @@ func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Clien
 }
 
 // Problem is one row from the problems table, returned by list queries.
+// Title is COALESCE'd to "" in the queries below rather than scanned as
+// sql.NullString, since a not-yet-backfilled row (see
+// migrations/000005_add_title_to_problems) is the only time it's empty, and
+// every caller already treats an empty string as "no title yet".
 type Problem struct {
 	ID         uuid.UUID `json:"id"`
 	Domain     string    `json:"domain"`
 	TaskTypes  string    `json:"task_types"`
 	Difficulty string    `json:"difficulty"`
+	Title      string    `json:"title"`
 	CreatedAt  time.Time `json:"created_at"`
 }
 
@@ -128,7 +133,7 @@ func ListProblems(ctx context.Context, pool *pgxpool.Pool, params ListParams) ([
 	}
 
 	rows, err := pool.Query(ctx,
-		`SELECT id, domain, task_types, difficulty, created_at FROM problems`+filterClause+
+		`SELECT id, domain, task_types, difficulty, COALESCE(title, ''), created_at FROM problems`+filterClause+
 			` ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`,
 		params.Difficulty, params.Domain, params.Limit, params.Offset,
 	)
@@ -140,7 +145,7 @@ func ListProblems(ctx context.Context, pool *pgxpool.Pool, params ListParams) ([
 	result := []Problem{}
 	for rows.Next() {
 		var p Problem
-		if err := rows.Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.Title, &p.CreatedAt); err != nil {
 			return nil, 0, fmt.Errorf("listing problems: scanning row: %w", err)
 		}
 		result = append(result, p)
@@ -165,12 +170,12 @@ func GetProblemVariant(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, la
 	var manifestJSON []byte
 
 	err := pool.QueryRow(ctx, `
-		SELECT p.id, p.domain, p.task_types, p.difficulty, p.created_at,
+		SELECT p.id, p.domain, p.task_types, p.difficulty, COALESCE(p.title, ''), p.created_at,
 		       plv.language, plv.file_manifest
 		FROM problems p
 		JOIN problem_language_variants plv ON plv.problem_id = p.id
 		WHERE p.id = $1 AND plv.language = $2
-	`, id, language).Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.CreatedAt, &lang, &manifestJSON)
+	`, id, language).Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.Title, &p.CreatedAt, &lang, &manifestJSON)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -186,6 +191,41 @@ func GetProblemVariant(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, la
 	return &ProblemVariant{Problem: p, Language: lang, Manifest: manifest}, nil
 }
 
+// ListIDsMissingTitle returns the id of every problem with a NULL title —
+// rows created before the title column existed. Used by the one-off backfill
+// command; the generation pipeline itself never produces a row with a NULL
+// title, so this only ever finds pre-existing rows.
+func ListIDsMissingTitle(ctx context.Context, pool *pgxpool.Pool) ([]uuid.UUID, error) {
+	rows, err := pool.Query(ctx, `SELECT id FROM problems WHERE title IS NULL`)
+	if err != nil {
+		return nil, fmt.Errorf("listing problems missing a title: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("listing problems missing a title: scanning row: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing problems missing a title: iterating rows: %w", err)
+	}
+
+	return ids, nil
+}
+
+// UpdateTitle sets a problem's title. Used by the one-off backfill command to
+// fill in rows created before the title column existed.
+func UpdateTitle(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, title string) error {
+	if _, err := pool.Exec(ctx, `UPDATE problems SET title = $1 WHERE id = $2`, title, id); err != nil {
+		return fmt.Errorf("updating problem title: %w", err)
+	}
+	return nil
+}
+
 // objectKey builds the bucket key a problem's file is stored under.
 // Namespacing by role, not just path, is required because a file's Path is
 // stable across roles (e.g. the same "main.py" exists as both source and
@@ -198,7 +238,7 @@ func objectKey(problemID uuid.UUID, role FileRole, path string) string {
 // single transaction: either both commit, or neither does. A problems row
 // existing without a matching variant would be as broken as a variant
 // pointing at bucket objects that don't exist — one no row anywhere.
-func insertProblem(ctx context.Context, pool *pgxpool.Pool, problemID uuid.UUID, seed generation.SeedParams, manifest []ManifestEntry) error {
+func insertProblem(ctx context.Context, pool *pgxpool.Pool, problemID uuid.UUID, seed generation.SeedParams, title string, manifest []ManifestEntry) error {
 	manifestJSON, err := json.Marshal(manifest)
 	if err != nil {
 		return fmt.Errorf("marshaling file manifest: %w", err)
@@ -211,8 +251,8 @@ func insertProblem(ctx context.Context, pool *pgxpool.Pool, problemID uuid.UUID,
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once Commit succeeds
 
 	_, err = tx.Exec(ctx,
-		`INSERT INTO problems (id, domain, task_types, difficulty) VALUES ($1, $2, $3, $4)`,
-		problemID, string(seed.Domain), string(seed.TaskTypes), string(seed.Difficulty),
+		`INSERT INTO problems (id, domain, task_types, difficulty, title) VALUES ($1, $2, $3, $4, $5)`,
+		problemID, string(seed.Domain), string(seed.TaskTypes), string(seed.Difficulty), title,
 	)
 	if err != nil {
 		return fmt.Errorf("inserting problem: %w", err)

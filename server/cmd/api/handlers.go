@@ -93,6 +93,7 @@ type getProblemResponse struct {
 	Domain     string                 `json:"domain"`
 	Difficulty string                 `json:"difficulty"`
 	TaskTypes  string                 `json:"task_types"`
+	Title      string                 `json:"title"`
 	Language   string                 `json:"language"`
 	Files      []problems.ProblemFile `json:"files"`
 }

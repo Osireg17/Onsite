@@ -53,6 +53,25 @@ func insertTestProblem(t *testing.T, ctx context.Context, pool *pgxpool.Pool, do
 
 func ptr(s string) *string { return &s }
 
+// insertTestProblemWithTitle seeds a problems row with the given title
+// (nil for a NULL title, as a pre-000005 row would have) and registers its
+// DELETE as a t.Cleanup.
+func insertTestProblemWithTitle(t *testing.T, ctx context.Context, pool *pgxpool.Pool, title *string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	_, err := pool.Exec(ctx,
+		`INSERT INTO problems (id, domain, task_types, difficulty, title) VALUES ($1, $2, $3, $4, $5)`,
+		id, "fintech", "bug-fix", "easy", title,
+	)
+	if err != nil {
+		t.Fatalf("inserting test problem: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM problems WHERE id = $1`, id)
+	})
+	return id
+}
+
 func TestListProblems_NoFilter(t *testing.T) {
 	pool, ctx := newTestPool(t)
 	insertTestProblem(t, ctx, pool, "fintech", "easy")
@@ -233,5 +252,117 @@ func TestListProblems_EmptyResult(t *testing.T) {
 	}
 	if len(probs) != 0 {
 		t.Errorf("expected 0 results, got %d", len(probs))
+	}
+}
+
+func TestListProblems_CoalescesNullTitleToEmptyString(t *testing.T) {
+	pool, ctx := newTestPool(t)
+	id := insertTestProblemWithTitle(t, ctx, pool, nil)
+
+	probs, _, err := ListProblems(ctx, pool, ListParams{Limit: 100})
+	if err != nil {
+		t.Fatalf("ListProblems failed: %v", err)
+	}
+
+	found := false
+	for _, p := range probs {
+		if p.ID != id {
+			continue
+		}
+		found = true
+		if p.Title != "" {
+			t.Errorf("expected a NULL title to COALESCE to \"\", got %q", p.Title)
+		}
+	}
+	if !found {
+		t.Errorf("seeded problem %s not found in results", id)
+	}
+}
+
+func TestListProblems_ReturnsNonEmptyTitle(t *testing.T) {
+	pool, ctx := newTestPool(t)
+	id := insertTestProblemWithTitle(t, ctx, pool, ptr("Rate Limiter Token Bucket"))
+
+	probs, _, err := ListProblems(ctx, pool, ListParams{Limit: 100})
+	if err != nil {
+		t.Fatalf("ListProblems failed: %v", err)
+	}
+
+	found := false
+	for _, p := range probs {
+		if p.ID != id {
+			continue
+		}
+		found = true
+		if p.Title != "Rate Limiter Token Bucket" {
+			t.Errorf("expected the seeded title, got %q", p.Title)
+		}
+	}
+	if !found {
+		t.Errorf("seeded problem %s not found in results", id)
+	}
+}
+
+func TestListIDsMissingTitle_OnlyReturnsNullTitleRows(t *testing.T) {
+	pool, ctx := newTestPool(t)
+	titledID := insertTestProblemWithTitle(t, ctx, pool, ptr("Already Titled"))
+	untitledID := insertTestProblemWithTitle(t, ctx, pool, nil)
+
+	ids, err := ListIDsMissingTitle(ctx, pool)
+	if err != nil {
+		t.Fatalf("ListIDsMissingTitle failed: %v", err)
+	}
+
+	var foundUntitled, foundTitled bool
+	for _, id := range ids {
+		if id == untitledID {
+			foundUntitled = true
+		}
+		if id == titledID {
+			foundTitled = true
+		}
+	}
+	if !foundUntitled {
+		t.Errorf("expected untitled problem %s to be in the missing-title list", untitledID)
+	}
+	if foundTitled {
+		t.Errorf("expected already-titled problem %s to not be in the missing-title list", titledID)
+	}
+}
+
+func TestUpdateTitle_SetsTitleAndRemovesFromMissingList(t *testing.T) {
+	pool, ctx := newTestPool(t)
+	id := insertTestProblemWithTitle(t, ctx, pool, nil)
+
+	if err := UpdateTitle(ctx, pool, id, "LRU Cache with TTL Eviction"); err != nil {
+		t.Fatalf("UpdateTitle failed: %v", err)
+	}
+
+	probs, _, err := ListProblems(ctx, pool, ListParams{Limit: 100})
+	if err != nil {
+		t.Fatalf("ListProblems failed: %v", err)
+	}
+	found := false
+	for _, p := range probs {
+		if p.ID != id {
+			continue
+		}
+		found = true
+		if p.Title != "LRU Cache with TTL Eviction" {
+			t.Errorf("expected the updated title, got %q", p.Title)
+		}
+	}
+	if !found {
+		t.Errorf("updated problem %s not found in results", id)
+	}
+
+	ids, err := ListIDsMissingTitle(ctx, pool)
+	if err != nil {
+		t.Fatalf("ListIDsMissingTitle failed: %v", err)
+	}
+	for _, missingID := range ids {
+		if missingID == id {
+			t.Errorf("expected now-titled problem %s to no longer appear in the missing-title list", id)
+		}
 	}
 }

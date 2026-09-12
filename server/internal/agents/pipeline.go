@@ -17,9 +17,10 @@ import (
 const llmStageTimeout = 5 * time.Minute
 
 // GeneratePipeline runs the full content-generation pipeline for one sampled
-// seed: a reference implementation, followed by transform and test-suite
-// generation (concurrent — both depend only on the reference output, not on
-// each other), followed by the QA harness gate.
+// seed: a reference implementation, followed by transform generation, then
+// test-suite generation seeded with the transform's changed-method names
+// (never its code or the nature of the change, so the test suite stays
+// blind to the defect itself), followed by the QA harness gate.
 //
 // Side effects:
 //   - Calls out to judge0Client while running the QA harness gate. No files
@@ -52,18 +53,20 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		testSuiteResult TestSuiteResult
 	)
 
-	err = runParallelLLMStages(ctx, llmStageTimeout,
-		func(stageCtx context.Context) error {
-			var generateErr error
-			transformResult, generateErr = GenerateTransform(stageCtx, model, cloneFiles(referenceFiles), seed.TaskTypes, seed.Difficulty)
-			return generateErr
-		},
-		func(stageCtx context.Context) error {
-			var generateErr error
-			testSuiteResult, generateErr = GenerateTestSuite(stageCtx, model, cloneFiles(referenceFiles))
-			return generateErr
-		},
-	)
+	err = runLLMStage(ctx, "transform generation", llmStageTimeout, func(stageCtx context.Context) error {
+		var generateErr error
+		transformResult, generateErr = GenerateTransform(stageCtx, model, cloneFiles(referenceFiles), seed.TaskTypes, seed.Difficulty)
+		return generateErr
+	})
+	if err != nil {
+		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+	}
+
+	err = runLLMStage(ctx, "test suite generation", llmStageTimeout, func(stageCtx context.Context) error {
+		var generateErr error
+		testSuiteResult, generateErr = GenerateTestSuite(stageCtx, model, cloneFiles(referenceFiles), transformResult.ChangedMethods)
+		return generateErr
+	})
 	if err != nil {
 		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
@@ -102,29 +105,6 @@ func runLLMStage(ctx context.Context, name string, timeout time.Duration, genera
 		return fmt.Errorf("%s timed out after %s: %w", name, timeout, err)
 	}
 	return fmt.Errorf("%s failed: %w", name, err)
-}
-
-// runParallelLLMStages cancels the sibling as soon as either stage fails. It
-// returns the first observed failure rather than a cancellation propagated
-// from the sibling, preserving the operator-facing root cause.
-func runParallelLLMStages(ctx context.Context, timeout time.Duration, transform, testSuite func(context.Context) error) error {
-	parallelCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	type result struct{ err error }
-	results := make(chan result, 2)
-	go func() { results <- result{err: runLLMStage(parallelCtx, "transform generation", timeout, transform)} }()
-	go func() { results <- result{err: runLLMStage(parallelCtx, "test suite generation", timeout, testSuite)} }()
-
-	first := <-results
-	if first.err != nil {
-		cancel()
-		<-results
-		return first.err
-	}
-
-	second := <-results
-	return second.err
 }
 
 // validateMethodAlignment checks that every method the transform agent
@@ -181,9 +161,10 @@ func mergeFiles(referenceFiles, transformFiles, testSuiteFiles []problems.Proble
 	return merged, nil
 }
 
-// cloneFiles returns an independent copy of files, safe to hand to a
-// concurrent agent call that will append its own results onto it — appending
-// to a shared backing array from two goroutines at once would race.
+// cloneFiles returns an independent copy of files, safe to hand to an agent
+// call that will append its own results onto it — both transform and
+// test-suite start from the same referenceFiles backing array, so without
+// cloning, one's append could alias or mutate the array the other reads from.
 func cloneFiles(files []problems.ProblemFile) []problems.ProblemFile {
 	clone := make([]problems.ProblemFile, len(files))
 	copy(clone, files)

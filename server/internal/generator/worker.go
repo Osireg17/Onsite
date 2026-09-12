@@ -105,7 +105,14 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 	}
 
 	if !harnessResult.Passed {
-		zap.L().Warn("generated problem failed the QA harness gate", zap.Strings("reasons", harnessResult.Reasons))
+		fields := []zap.Field{
+			zap.Strings("reasons", harnessResult.Reasons),
+			zap.Any("categories", harnessResult.Categories),
+		}
+		if len(harnessResult.Diagnostics) > 0 {
+			fields = append(fields, zap.Any("reference_diagnostics", harnessResult.Diagnostics))
+		}
+		zap.L().Warn("generated problem failed the QA harness gate", fields...)
 		if err := MarkRejected(ctx, w.pool, job.Args.RunID, harnessResult); err != nil {
 			return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: recording QA rejection: %w", err))
 		}

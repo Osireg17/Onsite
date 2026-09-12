@@ -337,6 +337,119 @@ func TestRunHarness_DoesNotRunStarterWhenReferenceFails(t *testing.T) {
 	}
 }
 
+func TestRunHarness_ReferenceFailureAttachesDiagnostics(t *testing.T) {
+	files := []problems.ProblemFile{
+		{Path: "main.py", Content: "def add(a, b):\n    return a + b\n", Role: problems.RoleSource},
+		{Path: "main.py", Content: "def add(a, b):\n    return a - b\n", Role: problems.RoleStarter},
+		{Path: "test_main.py", Content: "from main import add\n\ndef test_add():\n    assert add(1, 2) == 3\n", Role: problems.RoleTest},
+	}
+	methodTests := map[string][]string{"add": {"test_main.py::test_add"}}
+	stderr := "---TRACEBACK test_main.py::test_add\nTraceback (most recent call last):\nAssertionError\n"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"token": "tok"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": map[string]any{"id": 3, "description": "Accepted"},
+			"stdout": base64.StdEncoding.EncodeToString([]byte("FAIL test_main.py::test_add\n")),
+			"stderr": base64.StdEncoding.EncodeToString([]byte(stderr)),
+		})
+	}))
+	t.Cleanup(server.Close)
+	client := judge0.NewClient(server.URL, "test-key")
+
+	result, err := RunHarness(context.Background(), client, files, []string{"add"}, methodTests)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if result.Passed {
+		t.Fatal("expected gate to fail")
+	}
+	if len(result.Diagnostics) != 1 {
+		t.Fatalf("expected exactly 1 diagnostic, got %d: %+v", len(result.Diagnostics), result.Diagnostics)
+	}
+	diag := result.Diagnostics[0]
+	if diag.TestID != "test_main.py::test_add" {
+		t.Errorf("expected TestID %q, got %q", "test_main.py::test_add", diag.TestID)
+	}
+	if len(diag.Methods) != 1 || diag.Methods[0] != "add" {
+		t.Errorf("expected Methods [add], got %v", diag.Methods)
+	}
+	if !strings.Contains(diag.TestSource, "assert add(1, 2) == 3") {
+		t.Errorf("expected TestSource to include the test body, got %q", diag.TestSource)
+	}
+	if !strings.Contains(diag.Traceback, "AssertionError") {
+		t.Errorf("expected Traceback to include the exception, got %q", diag.Traceback)
+	}
+}
+
+func TestMethodsForTestID(t *testing.T) {
+	methodTests := map[string][]string{
+		"add": {"test_main.py::test_add"},
+		"sub": {"test_main.py::test_sub"},
+	}
+	if got := methodsForTestID("test_main.py::test_add", methodTests); len(got) != 1 || got[0] != "add" {
+		t.Fatalf("expected [add], got %v", got)
+	}
+	if got := methodsForTestID("test_main.py::test_missing", methodTests); got != nil {
+		t.Fatalf("expected no methods for an unmapped test id, got %v", got)
+	}
+}
+
+func TestExtractTestSource(t *testing.T) {
+	files := []problems.ProblemFile{
+		{Path: "test_main.py", Content: "from main import add\n\ndef test_add():\n    assert add(1, 2) == 3\n\n\ndef test_sub():\n    assert True\n", Role: problems.RoleTest},
+	}
+
+	got := extractTestSource("test_main.py::test_add", files)
+	if !strings.Contains(got, "def test_add():") || !strings.Contains(got, "assert add(1, 2) == 3") {
+		t.Fatalf("expected extracted source to include the test_add body, got %q", got)
+	}
+	if strings.Contains(got, "test_sub") {
+		t.Fatalf("expected extraction to stop before the next top-level definition, got %q", got)
+	}
+}
+
+func TestExtractTestSource_ReturnsEmptyWhenNotFound(t *testing.T) {
+	files := []problems.ProblemFile{
+		{Path: "test_main.py", Content: "def test_add():\n    pass\n", Role: problems.RoleTest},
+	}
+	if got := extractTestSource("test_other.py::test_missing", files); got != "" {
+		t.Fatalf("expected empty string for an unknown path, got %q", got)
+	}
+	if got := extractTestSource("test_main.py::test_missing", files); got != "" {
+		t.Fatalf("expected empty string for an unknown test name, got %q", got)
+	}
+}
+
+func TestStderrForTestID(t *testing.T) {
+	stderr := "---TRACEBACK test_main.py::test_add\nTraceback (most recent call last):\nAssertionError\n---TRACEBACK test_main.py::test_sub\nTraceback (most recent call last):\nValueError\n"
+
+	got := stderrForTestID("test_main.py::test_add", stderr)
+	if !strings.Contains(got, "AssertionError") || strings.Contains(got, "ValueError") {
+		t.Fatalf("expected exactly test_add's traceback, got %q", got)
+	}
+}
+
+func TestStderrForTestID_FallsBackToModuleMarkerOnCrash(t *testing.T) {
+	stderr := "---TRACEBACK test_main.py\nTraceback (most recent call last):\nImportError\n"
+
+	got := stderrForTestID("test_main.py::test_add", stderr)
+	if !strings.Contains(got, "ImportError") {
+		t.Fatalf("expected the module-level crash traceback, got %q", got)
+	}
+}
+
+func TestStderrForTestID_ReturnsEmptyWhenMarkerAbsent(t *testing.T) {
+	if got := stderrForTestID("test_main.py::test_add", "no markers here\n"); got != "" {
+		t.Fatalf("expected empty string, got %q", got)
+	}
+}
+
 func containsSubstring(reasons []string, substr string) bool {
 	for _, r := range reasons {
 		if strings.Contains(r, substr) {

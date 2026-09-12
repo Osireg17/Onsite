@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import ReactDOM from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
+import { ClerkProvider } from '@clerk/clerk-react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { routeTree } from './routeTree.gen'
 import './index.css'
 
@@ -16,11 +18,28 @@ declare module '@tanstack/react-router' {
   }
 }
 
+const queryClient = new QueryClient()
+
+const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+if (!clerkPublishableKey) {
+  throw new Error(
+    'Missing VITE_CLERK_PUBLISHABLE_KEY — set it in web/.env.local',
+  )
+}
+
 const rootElement = document.getElementById('root')!
 if (!rootElement.innerHTML) {
   ReactDOM.createRoot(rootElement).render(
     <StrictMode>
-      <RouterProvider router={router} />
+      <ClerkProvider
+        publishableKey={clerkPublishableKey}
+        routerPush={(to) => router.navigate({ to })}
+        routerReplace={(to) => router.navigate({ to, replace: true })}
+      >
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ClerkProvider>
     </StrictMode>,
   )
 }

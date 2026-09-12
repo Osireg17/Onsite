@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -26,6 +27,19 @@ func RequireAuth(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(clerk.ContextWithSessionClaims(r.Context(), claims)))
 	})
+}
+
+// UserIDFromContext returns the Clerk subject claim ("sub") that RequireAuth
+// stored in context — the Clerk user ID that submissions.user_id (and every
+// other user-scoped table) expects. ok is false if RequireAuth never ran on
+// this request (defensive — should not happen for any route behind the
+// authenticated route group).
+func UserIDFromContext(ctx context.Context) (string, bool) {
+	claims, ok := clerk.SessionClaimsFromContext(ctx)
+	if !ok {
+		return "", false
+	}
+	return claims.Subject, true
 }
 
 func writeUnauthorized(w http.ResponseWriter) {

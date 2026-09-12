@@ -99,7 +99,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 		zap.String("difficulty", string(seed.Difficulty)),
 	)
 
-	files, harnessResult, err := agents.GeneratePipeline(ctx, w.model, w.judge0, seed)
+	files, title, harnessResult, err := agents.GeneratePipeline(ctx, w.model, w.judge0, seed)
 	if err != nil {
 		return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: pipeline failed: %w", err))
 	}
@@ -120,7 +120,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 	}
 	zap.L().Info("generated problem passed the QA harness gate")
 
-	problemID, err := problems.SaveAccepted(ctx, w.pool, w.bucket, seed, files)
+	problemID, err := problems.SaveAccepted(ctx, w.pool, w.bucket, seed, title, files)
 	if err != nil {
 		return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: saving accepted problem: %w", err))
 	}

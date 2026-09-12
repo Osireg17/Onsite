@@ -11,12 +11,16 @@ export interface ProblemListParams {
 }
 
 // Mirrors server/internal/problems/repository.go's Problem struct and
-// cmd/api/handlers.go's listProblemsResponse.
+// cmd/api/handlers.go's listProblemsResponse. title is "" for a problem
+// generated before the title column existed and not yet backfilled (see
+// migrations/000005_add_title_to_problems) — callers should fall back to
+// domain in that case.
 export interface Problem {
   id: string
   domain: string
   task_types: string
   difficulty: string
+  title: string
   created_at: string
 }
 

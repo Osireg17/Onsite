@@ -67,12 +67,12 @@ func TestGenerateReference_RetriesConsistencyWithLatestMismatch(t *testing.T) {
 		},
 	}
 
-	files, err := GenerateReference(context.Background(), model, testSeed)
+	result, err := GenerateReference(context.Background(), model, testSeed)
 	if err != nil {
 		t.Fatalf("expected consistency retry to recover, got %v", err)
 	}
-	if len(files) != 2 {
-		t.Fatalf("expected two files, got %d", len(files))
+	if len(result.Files) != 2 {
+		t.Fatalf("expected two files, got %d", len(result.Files))
 	}
 	if len(model.prompts) != 4 {
 		t.Fatalf("expected two generation and two consistency calls, got %d", len(model.prompts))

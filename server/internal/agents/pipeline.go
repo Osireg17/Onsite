@@ -37,16 +37,17 @@ const llmStageTimeout = 5 * time.Minute
 //   - A failed QA gate (reference fails a test, starter crashes, starter
 //     fails the wrong tests) is reported in the returned qa.Result, not as
 //     an error.
-func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0Client *judge0.Client, seed generation.SeedParams) ([]problems.ProblemFile, qa.Result, error) {
-	var referenceFiles []problems.ProblemFile
+func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0Client *judge0.Client, seed generation.SeedParams) ([]problems.ProblemFile, string, qa.Result, error) {
+	var referenceResult ReferenceResult
 	err := runLLMStage(ctx, "reference implementation generation", llmStageTimeout, func(stageCtx context.Context) error {
 		var generateErr error
-		referenceFiles, generateErr = GenerateReference(stageCtx, model, seed)
+		referenceResult, generateErr = GenerateReference(stageCtx, model, seed)
 		return generateErr
 	})
 	if err != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
+	referenceFiles := referenceResult.Files
 
 	var (
 		transformResult TransformResult
@@ -59,7 +60,7 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		return generateErr
 	})
 	if err != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
 	err = runLLMStage(ctx, "test suite generation", llmStageTimeout, func(stageCtx context.Context) error {
@@ -68,24 +69,24 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		return generateErr
 	})
 	if err != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
 	if err := validateMethodAlignment(transformResult.ChangedMethods, testSuiteResult.MethodTests); err != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
 	mergedFiles, err := mergeFiles(referenceFiles, transformResult.Files, testSuiteResult.Files)
 	if err != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: %w", err)
+		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
 	harnessResult, err := qa.RunHarness(ctx, judge0Client, mergedFiles, transformResult.ChangedMethods, testSuiteResult.MethodTests)
 	if err != nil {
-		return nil, qa.Result{}, fmt.Errorf("agents: QA harness failed: %w", err)
+		return nil, "", qa.Result{}, fmt.Errorf("agents: QA harness failed: %w", err)
 	}
 
-	return mergedFiles, harnessResult, nil
+	return mergedFiles, referenceResult.Title, harnessResult, nil
 }
 
 // runLLMStage gives one model-backed pipeline stage a bounded share of the

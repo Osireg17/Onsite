@@ -11,6 +11,7 @@ const problems = {
       domain: 'hr-recruiting',
       task_types: 'bug-fix+feature-extension',
       difficulty: 'hard',
+      title: 'Candidate Ranking Tiebreaker',
       created_at: '2026-09-12T12:00:00Z',
     },
   ],
@@ -46,11 +47,25 @@ describe('ProblemBrowse', () => {
       screen.getByRole('heading', { name: 'Problem library' }),
     ).toBeInTheDocument()
     expect(screen.getByText('21 problems')).toBeInTheDocument()
+    expect(screen.getByText('Candidate Ranking Tiebreaker')).toBeInTheDocument()
     expect(screen.getAllByText('HR & recruiting')).toHaveLength(2)
     expect(screen.getByText('hard')).toBeInTheDocument()
     expect(screen.getByText('Bug fix')).toBeInTheDocument()
     expect(screen.getByText('Feature extension')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
+  })
+
+  it('falls back to the domain label when a problem has no title yet', () => {
+    const untitledData = {
+      ...problems,
+      data: [{ ...problems.data[0], title: '' }],
+    }
+    render(<ProblemBrowse {...defaultProps()} data={untitledData} />)
+
+    expect(
+      screen.queryByText('Candidate Ranking Tiebreaker'),
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText('HR & recruiting')).toHaveLength(2)
   })
 
   it('emits filter changes from difficulty chips and the domain select', () => {
@@ -127,7 +142,7 @@ describe('ProblemBrowse', () => {
     const props = defaultProps()
     render(<ProblemBrowse {...props} isUpdating hasRefreshError />)
 
-    expect(screen.getAllByText('HR & recruiting')).toHaveLength(2)
+    expect(screen.getByText('Candidate Ranking Tiebreaker')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Updating')
     expect(screen.getByRole('alert')).toHaveTextContent(
       'previous results are still shown',

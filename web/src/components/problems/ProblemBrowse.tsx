@@ -4,6 +4,7 @@ import {
   Card,
   CardAction,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -199,12 +200,21 @@ export function ProblemBrowse({
           <ul className="grid gap-4 sm:grid-cols-2">
             {data.data.map((problem) => {
               const difficulty = problem.difficulty as Difficulty
+              // A problem generated before the title column existed and not
+              // yet backfilled has title === "" — fall back to the domain
+              // label so the card never shows a blank heading.
+              const title = problem.title || getDomainLabel(problem.domain)
 
               return (
                 <li key={problem.id}>
                   <Card className="h-full">
                     <CardHeader>
-                      <CardTitle>{getDomainLabel(problem.domain)}</CardTitle>
+                      <CardTitle>{title}</CardTitle>
+                      {problem.title ? (
+                        <CardDescription>
+                          {getDomainLabel(problem.domain)}
+                        </CardDescription>
+                      ) : null}
                       <CardAction>
                         <Badge
                           variant="outline"

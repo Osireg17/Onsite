@@ -70,7 +70,7 @@ func newFakePipelineJudge0(t *testing.T, stdouts ...string) *judge0.Client {
 	return judge0.NewClient(server.URL, "test-key")
 }
 
-const pipelineReferenceJSON = `{"files":[
+const pipelineReferenceJSON = `{"title":"Add Two Numbers","files":[
 	{"path":"main.py","content":"def add(a, b):\n    return a + b\n","role":"source"},
 	{"path":"README.md","content":"# Spec\n\n` + "`add(a, b)`" + `\n","role":"spec"}
 ]}`
@@ -92,12 +92,15 @@ func TestGeneratePipeline_SucceedsFirstTry(t *testing.T) {
 
 	judge0Client := newFakePipelineJudge0(t, pipelinePassingOutput, pipelineFailingOutput)
 
-	files, harnessResult, err := GeneratePipeline(context.Background(), model, judge0Client, testSeed)
+	files, title, harnessResult, err := GeneratePipeline(context.Background(), model, judge0Client, testSeed)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	if !harnessResult.Passed {
 		t.Fatalf("expected the QA harness gate to pass, got Reasons: %v", harnessResult.Reasons)
+	}
+	if title != "Add Two Numbers" {
+		t.Fatalf("expected the reference stage's title to be returned, got %q", title)
 	}
 	if len(files) != 4 {
 		t.Fatalf("expected 4 files (source + spec + starter + test), got %d", len(files))
@@ -124,7 +127,7 @@ func TestGeneratePipeline_PropagatesReferenceError(t *testing.T) {
 		apiErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},
 	}
 
-	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
+	_, _, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -140,7 +143,7 @@ func TestGeneratePipeline_PropagatesTransformError(t *testing.T) {
 		testSuiteResponses: []string{pipelineTestSuiteJSON},
 	}
 
-	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
+	_, _, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -156,7 +159,7 @@ func TestGeneratePipeline_PropagatesTestSuiteError(t *testing.T) {
 		testSuiteResponses: []string{`{"files":[]}`},
 	}
 
-	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
+	_, _, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -182,7 +185,7 @@ func TestGeneratePipeline_PropagatesAlignmentError(t *testing.T) {
 	// judge0Client is nil deliberately: if the alignment check failed to
 	// short-circuit before the harness call, RunHarness would panic on a
 	// nil client rather than this test silently passing.
-	_, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
+	_, _, _, err := GeneratePipeline(context.Background(), model, nil, testSeed)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}

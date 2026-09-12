@@ -47,11 +47,11 @@ func main() {
 
 	storageClient, err := storage.NewClient(
 		context.Background(),
-		os.Getenv("STORAGE_ENDPOINT"),
-		os.Getenv("STORAGE_REGION"),
-		os.Getenv("STORAGE_BUCKET"),
-		os.Getenv("STORAGE_ACCESS_KEY_ID"),
-		os.Getenv("STORAGE_SECRET_ACCESS_KEY"),
+		os.Getenv("AWS_ENDPOINT_URL"),
+		os.Getenv("AWS_DEFAULT_REGION"),
+		os.Getenv("AWS_S3_BUCKET_NAME"),
+		os.Getenv("AWS_ACCESS_KEY_ID"),
+		os.Getenv("AWS_SECRET_ACCESS_KEY"),
 	)
 	if err != nil {
 		zap.L().Fatal("failed to connect to storage", zap.Error(err))

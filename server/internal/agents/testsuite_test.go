@@ -21,7 +21,7 @@ const validTestSuiteJSON = `{"files":[
 func TestGenerateTestSuite_SucceedsFirstTry(t *testing.T) {
 	model := &fakeModel{responses: []string{validTestSuiteJSON}}
 
-	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -47,10 +47,36 @@ func TestGenerateTestSuite_SucceedsFirstTry(t *testing.T) {
 	}
 }
 
+func TestGenerateTestSuite_IncludesExtraCoverageMethodsInPrompt(t *testing.T) {
+	model := &fakeModel{responses: []string{validTestSuiteJSON}}
+
+	if _, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, []string{"add"}); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	prompt := model.prompts[0]
+	if !strings.Contains(prompt, "<extra-coverage-methods>\nadd\n</extra-coverage-methods>") {
+		t.Fatalf("expected prompt to include the extra-coverage-methods section, got %q", prompt)
+	}
+}
+
+func TestGenerateTestSuite_OmitsExtraCoverageMethodsSectionWhenEmpty(t *testing.T) {
+	model := &fakeModel{responses: []string{validTestSuiteJSON}}
+
+	if _, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	prompt := model.prompts[0]
+	if strings.Contains(prompt, "extra-coverage-methods") {
+		t.Fatalf("expected prompt to omit the extra-coverage-methods section when no methods changed, got %q", prompt)
+	}
+}
+
 func TestGenerateTestSuite_SetsHighReasoningEffort(t *testing.T) {
 	model := &fakeModel{responses: []string{validTestSuiteJSON}}
 
-	if _, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles); err != nil {
+	if _, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
@@ -67,7 +93,7 @@ func TestGenerateTestSuite_RetriesOnMissingTestFile(t *testing.T) {
 
 	model := &fakeModel{responses: []string{noTestJSON, validTestSuiteJSON}}
 
-	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -89,7 +115,7 @@ func TestGenerateTestSuite_RetriesWhenMethodTestsOmitsGeneratedTest(t *testing.T
 
 	model := &fakeModel{responses: []string{incompleteJSON, validTestSuiteJSON}}
 
-	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err != nil {
 		t.Fatalf("expected no error after mapping-repair retry, got %v", err)
 	}
@@ -109,7 +135,7 @@ func TestGenerateTestSuite_RetriesOnPathCollisionWithExisting(t *testing.T) {
 
 	model := &fakeModel{responses: []string{collidingJSON, validTestSuiteJSON}}
 
-	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -129,7 +155,7 @@ func TestGenerateTestSuite_RetriesOnDuplicatePathAmongNewFiles(t *testing.T) {
 
 	model := &fakeModel{responses: []string{duplicateJSON, validTestSuiteJSON}}
 
-	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -146,7 +172,7 @@ func TestGenerateTestSuite_RetriesOnNonTestRoleInResponse(t *testing.T) {
 
 	model := &fakeModel{responses: []string{extraSourceJSON, validTestSuiteJSON}}
 
-	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	result, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err != nil {
 		t.Fatalf("expected no error after shape-repair retry, got %v", err)
 	}
@@ -168,7 +194,7 @@ func TestGenerateTestSuite_GivesUpAfterMaxTestShapeRetries(t *testing.T) {
 
 	model := &fakeModel{responses: []string{noTestJSON}}
 
-	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err == nil {
 		t.Fatal("expected an error after exhausting shape retries, got nil")
 	}
@@ -185,7 +211,7 @@ func TestGenerateTestSuite_ErrorsOnMissingSpecFile(t *testing.T) {
 		{Path: "main.py", Content: "def add(a, b):\n    return a + b\n", Role: problems.RoleSource},
 	}
 
-	_, err := GenerateTestSuite(context.Background(), &fakeModel{}, sourceOnly)
+	_, err := GenerateTestSuite(context.Background(), &fakeModel{}, sourceOnly, nil)
 	if err == nil {
 		t.Fatal("expected an error for missing spec file, got nil")
 	}
@@ -199,7 +225,7 @@ func TestGenerateTestSuite_ErrorsOnMissingSourceFile(t *testing.T) {
 		{Path: "README.md", Content: "# Spec\n", Role: problems.RoleSpec},
 	}
 
-	_, err := GenerateTestSuite(context.Background(), &fakeModel{}, specOnly)
+	_, err := GenerateTestSuite(context.Background(), &fakeModel{}, specOnly, nil)
 	if err == nil {
 		t.Fatal("expected an error for missing source file, got nil")
 	}
@@ -213,7 +239,7 @@ func TestGenerateTestSuite_PropagatesGenerateStructuredErrorImmediately(t *testi
 		apiErr: &goai.APIError{Message: "invalid api key", StatusCode: 401, IsRetryable: false},
 	}
 
-	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles)
+	_, err := GenerateTestSuite(context.Background(), model, testSuiteInputFiles, nil)
 	if err == nil {
 		t.Fatal("expected an error for invalid API key, got nil")
 	}

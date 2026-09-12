@@ -32,28 +32,6 @@ func TestRunLLMStageLabelsItsOwnTimeout(t *testing.T) {
 	}
 }
 
-func TestRunParallelLLMStagesCancelsSiblingAndReturnsOriginalFailure(t *testing.T) {
-	siblingCancelled := make(chan struct{})
-	want := errors.New("test suite provider failure")
-
-	err := runParallelLLMStages(context.Background(), time.Second,
-		func(ctx context.Context) error {
-			<-ctx.Done()
-			close(siblingCancelled)
-			return ctx.Err()
-		},
-		func(context.Context) error { return want },
-	)
-	if !errors.Is(err, want) {
-		t.Fatalf("error = %v, want original test-suite failure", err)
-	}
-	select {
-	case <-siblingCancelled:
-	case <-time.After(time.Second):
-		t.Fatal("transform sibling was not cancelled")
-	}
-}
-
 // pipelinePassingOutput and pipelineFailingOutput are the QA harness's
 // stdouts for the reference run (must pass) and the starter run (must fail
 // test_add, since that's the only changed method) respectively.

@@ -42,7 +42,10 @@ const pythonLanguageID = 100
 // (e.g. a syntax error) has none of its tests printed at all, which is
 // this package's deliberate signal for "crashed before these tests could
 // run" rather than "failed" — see checkReference/checkStarter in
-// harness.go.
+// harness.go. Every traceback it prints to stderr is preceded by a
+// "---TRACEBACK path::name" delimiter line, so a single run's combined
+// stderr can be split back into one exact traceback per test id — see
+// stderrForTestID in harness.go.
 const testRunnerScript = `import importlib.util
 import os
 import sys
@@ -74,6 +77,7 @@ def main():
         try:
             module = load_module(path)
         except Exception:
+            print("---TRACEBACK " + path, file=sys.stderr)
             traceback.print_exc()
             continue
         for name in sorted(vars(module)):
@@ -87,6 +91,7 @@ def main():
                 print("PASS " + path + "::" + name)
             except Exception:
                 print("FAIL " + path + "::" + name)
+                print("---TRACEBACK " + path + "::" + name, file=sys.stderr)
                 traceback.print_exc()
 
 
@@ -98,11 +103,14 @@ if __name__ == "__main__":
 // the starter files) with tests as Judge0 additional files, submits
 // testRunnerScript as the entry point, and parses the resulting
 // "PASS"/"FAIL" lines into a map of "path::test_name" test ids to whether
-// each one passed.
-func runSuite(ctx context.Context, client *judge0.Client, implementation, tests []problems.ProblemFile) (map[string]bool, error) {
+// each one passed. The returned stderr is the run's raw combined output,
+// carrying one delimited traceback per failing/crashed test — see
+// stderrForTestID in harness.go for how a caller pulls one test's traceback
+// back out of it.
+func runSuite(ctx context.Context, client *judge0.Client, implementation, tests []problems.ProblemFile) (outcomes map[string]bool, stderr string, err error) {
 	zipBytes, err := buildAdditionalFilesZip(implementation, tests)
 	if err != nil {
-		return nil, fmt.Errorf("building submission zip: %w", err)
+		return nil, "", fmt.Errorf("building submission zip: %w", err)
 	}
 
 	result, err := client.Run(ctx, judge0.RunRequest{
@@ -114,7 +122,7 @@ func runSuite(ctx context.Context, client *judge0.Client, implementation, tests 
 		MemoryKB:       submissionMemoryKB,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("judge0 submission: %w", err)
+		return nil, "", fmt.Errorf("judge0 submission: %w", err)
 	}
 	if result.StatusID != judge0StatusAccepted {
 		zap.L().Warn("qa: submission did not reach Accepted status",
@@ -129,11 +137,11 @@ func runSuite(ctx context.Context, client *judge0.Client, implementation, tests 
 		// prints nothing but PASS/FAIL lines and always exits 0 when it does
 		// run, so stdout here is not a trustworthy source of test outcomes and
 		// must not be parsed as if it were.
-		return nil, fmt.Errorf("submission did not reach Accepted status: %d %s (stderr=%q compile_output=%q)",
+		return nil, "", fmt.Errorf("submission did not reach Accepted status: %d %s (stderr=%q compile_output=%q)",
 			result.StatusID, result.StatusDescription, result.Stderr, result.CompileOutput)
 	}
 
-	outcomes := parseTestOutcomes(result.Stdout)
+	outcomes = parseTestOutcomes(result.Stdout)
 	if len(outcomes) == 0 {
 		zap.L().Warn("qa: no test outcomes parsed from submission output",
 			zap.Int("status_id", result.StatusID),
@@ -142,7 +150,7 @@ func runSuite(ctx context.Context, client *judge0.Client, implementation, tests 
 		)
 	}
 
-	return outcomes, nil
+	return outcomes, result.Stderr, nil
 }
 
 // buildAdditionalFilesZip packages implementation and tests into a zip for

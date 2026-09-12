@@ -54,7 +54,12 @@ type TestSuiteResult struct {
 // GenerateTestSuite writes a read-only Python test suite against the spec in
 // files, without reading the reference implementation's own source content —
 // only its file paths, so tests can import correctly without overfitting to
-// implementation details the spec never promised.
+// implementation details the spec never promised. changedMethods (the
+// transform agent's self-reported ChangedMethods, may be empty) is passed
+// through as bare names only — never code, a diff, or the nature of the
+// change — so this agent can invest extra edge-case coverage in those
+// methods while remaining unable to see what, if anything, is wrong with
+// them.
 //
 // Preconditions:
 //   - files is the output of GenerateReference: at least one problems.RoleSource
@@ -75,8 +80,8 @@ type TestSuiteResult struct {
 //     error.
 //   - Any error from generation.GenerateStructured (decode exhaustion,
 //     invalid API key, provider error, cancelled context) is returned as-is.
-func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile) (TestSuiteResult, error) {
-	basePrompt, err := buildTestSuitePrompt(files)
+func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile, changedMethods []string) (TestSuiteResult, error) {
+	basePrompt, err := buildTestSuitePrompt(files, changedMethods)
 	if err != nil {
 		return TestSuiteResult{}, err
 	}
@@ -125,7 +130,9 @@ func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files 
 // files that implement it. Source file content is deliberately omitted —
 // only files' paths are included, so the model can write correct imports
 // without reading (and overfitting to) the implementation itself.
-func buildTestSuitePrompt(files []problems.ProblemFile) (string, error) {
+// changedMethods, when non-empty, is appended as a bare name list only — see
+// GenerateTestSuite's doc comment for why nothing else about them is shared.
+func buildTestSuitePrompt(files []problems.ProblemFile, changedMethods []string) (string, error) {
 	var spec string
 	var sourcePaths []string
 
@@ -157,6 +164,13 @@ func buildTestSuitePrompt(files []problems.ProblemFile) (string, error) {
 		fmt.Fprintf(&prompt, "%s\n", path)
 	}
 	prompt.WriteString("</source-file-paths>")
+	if len(changedMethods) > 0 {
+		prompt.WriteString("\n\n<extra-coverage-methods>\n")
+		for _, method := range changedMethods {
+			fmt.Fprintf(&prompt, "%s\n", method)
+		}
+		prompt.WriteString("</extra-coverage-methods>")
+	}
 
 	return prompt.String(), nil
 }

@@ -1,5 +1,9 @@
 import * as React from 'react'
-import { createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import {
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
 import { render, type RenderOptions } from '@testing-library/react'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -16,11 +20,16 @@ export async function renderWithRouter(
   const rootRoute = createRootRoute({
     component: () => (
       <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
-        <QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          {ui}
+        </QueryClientProvider>
       </ClerkProvider>
     ),
   })
-  const router = createRouter({ routeTree: rootRoute, scrollRestoration: false })
+  const router = createRouter({
+    routeTree: rootRoute,
+    scrollRestoration: false,
+  })
   await router.load()
   return render(<RouterProvider router={router} />, options)
 }

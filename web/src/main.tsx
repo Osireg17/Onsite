@@ -22,7 +22,9 @@ const queryClient = new QueryClient()
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 if (!clerkPublishableKey) {
-  throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY — set it in web/.env.local')
+  throw new Error(
+    'Missing VITE_CLERK_PUBLISHABLE_KEY — set it in web/.env.local',
+  )
 }
 
 const rootElement = document.getElementById('root')!

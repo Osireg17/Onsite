@@ -7,7 +7,9 @@ import { Nav } from './Nav'
 // loaded, which never happens against test-utils' fake publishable key (no
 // real Clerk backend to talk to) — so unit tests mock the module directly
 // rather than relying on a real ClerkProvider to resolve auth state.
-const { mockSignedIn } = vi.hoisted(() => ({ mockSignedIn: { current: false } }))
+const { mockSignedIn } = vi.hoisted(() => ({
+  mockSignedIn: { current: false },
+}))
 
 vi.mock('@clerk/clerk-react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@clerk/clerk-react')>()),

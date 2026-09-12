@@ -36,21 +36,26 @@ export function FeatureCards() {
             Practice that mirrors the real thing
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-muted-foreground">
-            No abstract puzzles. Every problem is pulled from real engineering scenarios.
+            No abstract puzzles. Every problem is pulled from real engineering
+            scenarios.
           </p>
         </div>
         <div className="grid grid-cols-1 gap-10 sm:grid-cols-3">
           {features.map(({ step, icon: Icon, title, description }) => (
             <div key={title} className="flex flex-col gap-5">
               <div className="flex items-center gap-3">
-                <span className="font-mono text-sm text-muted-foreground/60">{step}</span>
+                <span className="font-mono text-sm text-muted-foreground/60">
+                  {step}
+                </span>
                 <div className="inline-flex rounded-xl bg-primary/10 p-3">
                   <Icon className="size-5 text-primary" />
                 </div>
               </div>
               <div className="space-y-2">
                 <p className="font-semibold tracking-tight">{title}</p>
-                <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {description}
+                </p>
               </div>
             </div>
           ))}

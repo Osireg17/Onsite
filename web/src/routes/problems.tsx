@@ -1,18 +1,32 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react'
-import { EmptyState } from '@/components/states/EmptyState'
-import { ErrorState } from '@/components/states/ErrorState'
+import { useEffect } from 'react'
+import { ProblemBrowse } from '@/components/problems/ProblemBrowse'
 import { useProblems } from '@/lib/queries/problems'
+import {
+  normalizeProblemsSearch,
+  type Difficulty,
+  type Domain,
+} from '@/lib/problems'
 
 export const Route = createFileRoute('/problems')({
+  validateSearch: normalizeProblemsSearch,
   component: ProblemsRoute,
 })
 
 function ProblemsRoute() {
+  const search = normalizeProblemsSearch(Route.useSearch())
+  const navigate = Route.useNavigate()
+
   return (
     <>
       <SignedIn>
-        <ProblemsList />
+        <ProblemsList
+          search={search}
+          navigate={(nextSearch, replace = false) =>
+            void navigate({ search: nextSearch, replace })
+          }
+        />
       </SignedIn>
       <SignedOut>
         <RedirectToSignIn />
@@ -21,38 +35,62 @@ function ProblemsRoute() {
   )
 }
 
-function ProblemsList() {
-  const { data, isLoading, error, refetch } = useProblems()
+interface ProblemsListProps {
+  search: ReturnType<typeof normalizeProblemsSearch>
+  navigate: (
+    search: ReturnType<typeof normalizeProblemsSearch>,
+    replace?: boolean,
+  ) => void
+}
 
-  if (isLoading) {
-    return <div className="p-8">Loading problems…</div>
-  }
+function ProblemsList({ search, navigate }: ProblemsListProps) {
+  const currentPage = search.page ?? 1
+  const query = useProblems({
+    difficulty: search.difficulty,
+    domain: search.domain,
+    page: currentPage,
+  })
 
-  if (error) {
-    return <ErrorState onRetry={() => void refetch()} />
-  }
+  useEffect(() => {
+    if (!query.data || query.isPlaceholderData) {
+      return
+    }
 
-  if (!data || data.data.length === 0) {
-    return (
-      <EmptyState
-        title="No problems yet"
-        description="New practice problems are being prepared. Check back soon."
-      />
-    )
+    const lastPage = Math.max(1, Math.ceil(query.data.total / query.data.limit))
+    if (currentPage > lastPage) {
+      navigate(
+        {
+          ...search,
+          page: lastPage > 1 ? lastPage : undefined,
+        },
+        true,
+      )
+    }
+  }, [currentPage, navigate, query.data, query.isPlaceholderData, search])
+
+  const updateFilters = (difficulty?: Difficulty, domain?: Domain) => {
+    navigate({ difficulty, domain })
   }
 
   return (
-    <div className="p-8">
-      <ul className="space-y-2">
-        {data.data.map((problem) => (
-          <li key={problem.id} className="rounded-md border border-border p-4">
-            <div className="font-medium">{problem.domain}</div>
-            <div className="text-sm text-muted-foreground">
-              {problem.difficulty} · {problem.task_types}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ProblemBrowse
+      search={search}
+      data={query.data}
+      isInitialLoading={query.isPending}
+      isUpdating={query.isFetching}
+      hasRefreshError={query.isError && Boolean(query.data)}
+      onDifficultyChange={(difficulty) =>
+        updateFilters(difficulty, search.domain)
+      }
+      onDomainChange={(domain) => updateFilters(search.difficulty, domain)}
+      onPageChange={(page) =>
+        navigate({
+          ...search,
+          page: page > 1 ? page : undefined,
+        })
+      }
+      onClearFilters={() => navigate({})}
+      onRetry={() => void query.refetch()}
+    />
   )
 }

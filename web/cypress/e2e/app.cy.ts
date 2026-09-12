@@ -99,6 +99,62 @@ describe('Application states', () => {
     cy.contains('button', 'Try again').should('not.exist')
   })
 
+  it('filters and pages through the validated problem corpus', () => {
+    cy.visit('/')
+    cy.clerkSignIn({ strategy: 'phone_code', identifier: TEST_PHONE_NUMBER })
+
+    cy.intercept({ method: 'GET', pathname: '/api/problems' }, (request) => {
+      const page = Number(request.query.offset ?? 0) / 20 + 1
+      request.reply({
+        statusCode: 200,
+        body: {
+          data: [
+            {
+              id: `problem-${page}`,
+              domain: request.query.domain ?? 'fintech',
+              task_types: 'bug-fix+feature-extension',
+              difficulty: request.query.difficulty ?? 'easy',
+              created_at: '2026-09-12T12:00:00Z',
+            },
+          ],
+          total: 21,
+          limit: 20,
+          offset: Number(request.query.offset ?? 0),
+        },
+      })
+    }).as('listProblems')
+
+    cy.visit('/problems')
+    cy.wait('@listProblems')
+
+    cy.contains('button', 'Hard').click()
+    cy.wait('@listProblems').its('request.query').should('deep.include', {
+      difficulty: 'hard',
+      limit: '20',
+      offset: '0',
+    })
+    cy.location('search').should('include', 'difficulty=hard')
+
+    cy.get('select#problem-domain').select('Healthcare')
+    cy.wait('@listProblems').its('request.query').should('deep.include', {
+      difficulty: 'hard',
+      domain: 'healthcare',
+      offset: '0',
+    })
+
+    cy.contains('button', 'Next').click()
+    cy.wait('@listProblems').its('request.query').should('deep.include', {
+      offset: '20',
+    })
+    cy.location('search').should('include', 'page=2')
+    cy.contains('Page 2 of 2').should('be.visible')
+
+    cy.go('back')
+    cy.location('search').should('not.include', 'page=2')
+    cy.contains('button', 'Hard').should('have.attr', 'aria-pressed', 'true')
+    cy.get('select#problem-domain').should('have.value', 'healthcare')
+  })
+
   it('shows the app shell on unknown routes and returns home', () => {
     cy.visit('/missing/nested', { failOnStatusCode: false })
 

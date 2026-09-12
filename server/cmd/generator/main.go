@@ -38,11 +38,11 @@ func main() {
 	defer pool.Close()
 
 	bucket, err := storage.NewClient(ctx,
-		os.Getenv("RAILWAY_BUCKET_ENDPOINT"),
-		os.Getenv("RAILWAY_BUCKET_REGION"),
-		os.Getenv("RAILWAY_BUCKET_NAME"),
-		os.Getenv("RAILWAY_BUCKET_ACCESS_KEY_ID"),
-		os.Getenv("RAILWAY_BUCKET_SECRET_ACCESS_KEY"),
+		os.Getenv("AWS_ENDPOINT_URL"),
+		os.Getenv("AWS_DEFAULT_REGION"),
+		os.Getenv("AWS_S3_BUCKET_NAME"),
+		os.Getenv("AWS_ACCESS_KEY_ID"),
+		os.Getenv("AWS_SECRET_ACCESS_KEY"),
 	)
 	if err != nil {
 		zap.L().Fatal("failed to connect to bucket", zap.Error(err))

@@ -15,7 +15,7 @@ export default defineRailway(() => {
     deploy: { restartPolicyType: "ON_FAILURE", restartPolicyMaxRetries: 10 },
     replicas: { "europe-west4-drams3a": 1 },
     networking: { privateNetworkEndpoint: "onsite" },
-    env: { AWS_ACCESS_KEY_ID: preserve(), AWS_DEFAULT_REGION: preserve(), AWS_ENDPOINT_URL: preserve(), AWS_S3_BUCKET_NAME: preserve(), AWS_SECRET_ACCESS_KEY: preserve(), CLERK_SECRET_KEY: preserve(), DATABASE_PUBLIC_URL: preserve(), DATABASE_URL: preserve(), PGDATA: preserve(), PGDATABASE: preserve(), PGHOST: preserve(), PGPASSWORD: preserve(), PGPORT: preserve(), PGUSER: preserve(), POSTGRES_DB: preserve(), POSTGRES_PASSWORD: preserve(), POSTGRES_USER: preserve(), RAILWAY_DEPLOYMENT_DRAINING_SECONDS: preserve(), SSL_CERT_DAYS: preserve() },
+    env: { AWS_ACCESS_KEY_ID: preserve(), AWS_DEFAULT_REGION: preserve(), AWS_ENDPOINT_URL: preserve(), AWS_S3_BUCKET_NAME: preserve(), AWS_SECRET_ACCESS_KEY: preserve(), CLERK_SECRET_KEY: preserve(), DATABASE_PUBLIC_URL: preserve(), DATABASE_URL: preserve(), JUDGE0_API_KEY: preserve(), JUDGE0_BASE_URL: preserve(), PGDATA: preserve(), PGDATABASE: preserve(), PGHOST: preserve(), PGPASSWORD: preserve(), PGPORT: preserve(), PGUSER: preserve(), POSTGRES_DB: preserve(), POSTGRES_PASSWORD: preserve(), POSTGRES_USER: preserve(), RAILWAY_DEPLOYMENT_DRAINING_SECONDS: preserve(), SSL_CERT_DAYS: preserve() },
   });
   const Generator = service("Generator", {
     source: Onsite,

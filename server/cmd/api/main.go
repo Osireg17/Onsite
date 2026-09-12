@@ -13,11 +13,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	authMiddleware "github.com/osiobomighie/onsite/server/internal/middleware"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/storage"
+	"github.com/osiobomighie/onsite/server/internal/submissions"
 	"go.uber.org/zap"
 )
 
@@ -57,6 +59,16 @@ func main() {
 		zap.L().Fatal("failed to connect to storage", zap.Error(err))
 	}
 
+	judge0APIKey := os.Getenv("JUDGE0_API_KEY")
+	if judge0APIKey == "" {
+		zap.L().Fatal("JUDGE0_API_KEY is required")
+	}
+	judge0BaseURL := os.Getenv("JUDGE0_BASE_URL")
+	if judge0BaseURL == "" {
+		zap.L().Fatal("JUDGE0_BASE_URL is required")
+	}
+	judge0Client := judge0.NewClient(judge0BaseURL, judge0APIKey)
+
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 
@@ -95,6 +107,9 @@ func main() {
 				Language:   variant.Language,
 				Files:      files,
 			}, nil
+		}))
+		r.Post("/submissions", createSubmissionHandler(func(ctx context.Context, userID string, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
+			return submissions.Submit(ctx, pool, storageClient, judge0Client, userID, problemID, files)
 		}))
 	})
 

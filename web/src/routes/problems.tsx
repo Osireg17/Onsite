@@ -1,7 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react'
 import { useEffect } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { ProblemBrowse } from '@/components/problems/ProblemBrowse'
 import { useProblems } from '@/lib/queries/problems'
 import {
@@ -9,7 +8,6 @@ import {
   type Difficulty,
   type Domain,
 } from '@/lib/problems'
-import type { ListProblemsResponse } from '@/lib/queries/problems'
 
 export const Route = createFileRoute('/problems')({
   validateSearch: normalizeProblemsSearch,
@@ -47,38 +45,18 @@ interface ProblemsListProps {
 
 function ProblemsList({ search, navigate }: ProblemsListProps) {
   const currentPage = search.page ?? 1
-  const queryClient = useQueryClient()
   const query = useProblems({
     difficulty: search.difficulty,
     domain: search.domain,
     page: currentPage,
   })
-  const previousData = queryClient
-    .getQueryCache()
-    .findAll({ queryKey: ['problems'] })
-    .reduce<{ data?: ListProblemsResponse; updatedAt: number }>(
-      (mostRecent, cachedQuery) => {
-        if (
-          cachedQuery.state.data &&
-          cachedQuery.state.dataUpdatedAt > mostRecent.updatedAt
-        ) {
-          return {
-            data: cachedQuery.state.data as ListProblemsResponse,
-            updatedAt: cachedQuery.state.dataUpdatedAt,
-          }
-        }
-        return mostRecent
-      },
-      { updatedAt: 0 },
-    ).data
-  const displayData = query.data ?? previousData
 
   useEffect(() => {
-    if (!query.data || query.isPlaceholderData || query.data.total === 0) {
+    if (!query.data || query.isPlaceholderData) {
       return
     }
 
-    const lastPage = Math.ceil(query.data.total / query.data.limit)
+    const lastPage = Math.max(1, Math.ceil(query.data.total / query.data.limit))
     if (currentPage > lastPage) {
       navigate(
         {
@@ -97,10 +75,10 @@ function ProblemsList({ search, navigate }: ProblemsListProps) {
   return (
     <ProblemBrowse
       search={search}
-      data={displayData}
-      isInitialLoading={query.isPending && !displayData}
+      data={query.data}
+      isInitialLoading={query.isPending}
       isUpdating={query.isFetching}
-      hasRefreshError={query.isError && Boolean(displayData)}
+      hasRefreshError={query.isError && Boolean(query.data)}
       onDifficultyChange={(difficulty) =>
         updateFilters(difficulty, search.domain)
       }

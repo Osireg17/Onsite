@@ -107,4 +107,27 @@ describe('/problems search state', () => {
     })
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument()
   })
+
+  it('normalizes an out-of-range filtered page with zero matches to page one', async () => {
+    mockUseProblems.mockReturnValue({
+      ...queryResult(),
+      data: { data: [], total: 0, limit: 20, offset: 1960 },
+    })
+
+    const history = await renderProblemsRoute(
+      '/problems?difficulty=hard&page=99',
+    )
+
+    await waitFor(() =>
+      expect(history.location.href).toBe('/problems?difficulty=hard'),
+    )
+    expect(mockUseProblems).toHaveBeenLastCalledWith({
+      difficulty: 'hard',
+      domain: undefined,
+      page: 1,
+    })
+    expect(
+      screen.getByRole('heading', { name: 'No matching problems' }),
+    ).toBeInTheDocument()
+  })
 })

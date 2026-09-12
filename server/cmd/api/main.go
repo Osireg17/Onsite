@@ -63,7 +63,11 @@ func main() {
 	if judge0APIKey == "" {
 		zap.L().Fatal("JUDGE0_API_KEY is required")
 	}
-	judge0Client := judge0.NewClient(os.Getenv("JUDGE0_BASE_URL"), judge0APIKey)
+	judge0BaseURL := os.Getenv("JUDGE0_BASE_URL")
+	if judge0BaseURL == "" {
+		zap.L().Fatal("JUDGE0_BASE_URL is required")
+	}
+	judge0Client := judge0.NewClient(judge0BaseURL, judge0APIKey)
 
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)

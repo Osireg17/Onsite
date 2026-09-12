@@ -289,6 +289,40 @@ func TestGrade_Judge0ErrorReturnsErrGradingUnavailable(t *testing.T) {
 	}
 }
 
+func TestGrade_MissingTestFromCrashedModuleCountsAsFailed(t *testing.T) {
+	// test_sub is a real function in the canonical test source, but the
+	// runner never printed PASS or FAIL for it — e.g. its module failed to
+	// import because the candidate's code broke something test_sub's module
+	// depends on. Grade must not silently treat "never ran" as "passed".
+	tests := []problems.ProblemFile{{
+		Path:    "test_main.py",
+		Content: "def test_add():\n    assert add(1, 2) == 3\n\n\ndef test_sub():\n    assert sub(5, 2) == 3\n",
+		Role:    problems.RoleTest,
+	}}
+	client := newFakeJudge0(t, 3, "Accepted", "PASS test_main.py::test_add\n")
+
+	result, err := Grade(context.Background(), client, gradeImplementation, tests)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if result.Passed {
+		t.Fatal("expected Passed=false when a known test never ran")
+	}
+
+	var found bool
+	for _, c := range result.Cases {
+		if c.TestID == "test_main.py::test_sub" {
+			found = true
+			if c.Passed {
+				t.Error("expected the missing test to be recorded as failed, not passed")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected the missing test to appear in Cases as a failure, not be silently dropped")
+	}
+}
+
 func TestGrade_AcceptedButNoOutcomesParsed_NotPassed(t *testing.T) {
 	// Accepted but the runner printed no PASS/FAIL lines at all (e.g. no
 	// test_*.py files were even discovered) — this must not be reported as

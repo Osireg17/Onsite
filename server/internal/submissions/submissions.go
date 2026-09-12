@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -186,12 +187,31 @@ func Grade(ctx context.Context, client *judge0.Client, implementation, tests []p
 		}, nil
 	}
 
-	cases := make([]TestCaseResult, 0, len(outcomes))
-	allPassed := len(outcomes) > 0
+	caseByID := make(map[string]TestCaseResult, len(outcomes))
 	for testID, passed := range outcomes {
 		path, name, _ := strings.Cut(testID, "::")
-		cases = append(cases, TestCaseResult{TestID: testID, Path: path, Name: name, Passed: passed})
-		if !passed {
+		caseByID[testID] = TestCaseResult{TestID: testID, Path: path, Name: name, Passed: passed}
+	}
+
+	// A test id statically discovered in the canonical test source but
+	// absent from outcomes means its module crashed before that test could
+	// run (e.g. a syntax error, or an import failure caused by the
+	// candidate's own code change) — the runner script catches that and
+	// moves on, so it still exits 0 and Judge0 still reports Accepted, even
+	// though not every canonical test actually executed. Treating an
+	// absent test as anything other than failed would let a submission
+	// pass while a real test silently never ran.
+	for _, expected := range expectedTestIDs(tests) {
+		if _, ran := caseByID[expected.TestID]; !ran {
+			caseByID[expected.TestID] = expected
+		}
+	}
+
+	cases := make([]TestCaseResult, 0, len(caseByID))
+	allPassed := len(caseByID) > 0
+	for _, c := range caseByID {
+		cases = append(cases, c)
+		if !c.Passed {
 			allPassed = false
 		}
 	}
@@ -203,6 +223,35 @@ func Grade(ctx context.Context, client *judge0.Client, implementation, tests []p
 		Cases:             cases,
 		Passed:            allPassed,
 	}, nil
+}
+
+// testFuncPattern matches a top-level Python test function definition,
+// mirroring the runner script's own discovery rule (any name starting with
+// "test_"). This is intentionally simple string scanning, not a Python
+// parser — it only needs to find what the runner is expected to discover
+// well enough to catch a test that silently never ran.
+var testFuncPattern = regexp.MustCompile(`(?m)^def\s+(test_\w+)\s*\(`)
+
+// expectedTestIDs statically discovers every test_* function defined in
+// tests, independent of what Judge0's runner actually reported executing.
+// This is what lets Grade tell "this test ran and failed" apart from "this
+// test's module crashed before it could run at all" — the runner's own
+// output cannot distinguish those on its own, since a crashed module simply
+// prints nothing for the tests it contained.
+func expectedTestIDs(tests []problems.ProblemFile) []TestCaseResult {
+	var expected []TestCaseResult
+	for _, f := range tests {
+		for _, match := range testFuncPattern.FindAllStringSubmatch(f.Content, -1) {
+			name := match[1]
+			expected = append(expected, TestCaseResult{
+				TestID: f.Path + "::" + name,
+				Path:   f.Path,
+				Name:   name,
+				Passed: false,
+			})
+		}
+	}
+	return expected
 }
 
 // Save uploads the files the candidate actually submitted — not a full

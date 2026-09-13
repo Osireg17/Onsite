@@ -23,6 +23,10 @@ function WorkspacePage() {
   // Track which problem id has been initialized so that navigating from
   // /problems/a → /problems/b reinitializes with the new problem's files.
   const initializedId = useRef<string | null>(null)
+  // Always holds the current route id so callbacks from in-flight requests
+  // can guard against writing back into the wrong problem's state.
+  const currentId = useRef(id)
+  currentId.current = id
 
   useEffect(() => {
     if (!problem || initializedId.current === id) return
@@ -68,12 +72,19 @@ function WorkspacePage() {
 
     setSubmissionResult(null)
     setIsSubmitting(true)
+    const submittingId = id
     submitCode(
       { problem_id: id as UUID, files },
       {
-        onSuccess: (result) => setSubmissionResult(result),
-        onError: () => setSubmissionResult(null),
-        onSettled: () => setIsSubmitting(false),
+        onSuccess: (result) => {
+          if (currentId.current === submittingId) setSubmissionResult(result)
+        },
+        onError: () => {
+          if (currentId.current === submittingId) setSubmissionResult(null)
+        },
+        onSettled: () => {
+          if (currentId.current === submittingId) setIsSubmitting(false)
+        },
       },
     )
   }

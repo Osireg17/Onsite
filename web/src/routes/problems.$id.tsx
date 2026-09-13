@@ -27,6 +27,8 @@ function WorkspacePage() {
   useEffect(() => {
     if (!problem || initializedId.current === id) return
     initializedId.current = id
+    setSubmissionResult(null)
+    setIsSubmitting(false)
 
     const contents: Record<string, string> = {}
     for (const file of problem.files) {
@@ -64,11 +66,13 @@ function WorkspacePage() {
       })
       .map(([path, content]) => ({ path, content }))
 
+    setSubmissionResult(null)
     setIsSubmitting(true)
     submitCode(
       { problem_id: id as UUID, files },
       {
         onSuccess: (result) => setSubmissionResult(result),
+        onError: () => setSubmissionResult(null),
         onSettled: () => setIsSubmitting(false),
       },
     )

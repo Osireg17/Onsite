@@ -90,3 +90,65 @@ func TestRun_Judge0ClientErrorReturnsError(t *testing.T) {
 		t.Fatal("expected an error, got nil")
 	}
 }
+
+func TestParseTracebacks_Empty(t *testing.T) {
+	got := ParseTracebacks("")
+	if len(got) != 0 {
+		t.Errorf("expected empty map, got %v", got)
+	}
+}
+
+func TestParseTracebacks_AllPassing(t *testing.T) {
+	// No ---TRACEBACK delimiters in stderr when all tests pass
+	got := ParseTracebacks("some stray output\nwithout any delimiter lines\n")
+	if len(got) != 0 {
+		t.Errorf("expected empty map for all-passing stderr, got %v", got)
+	}
+}
+
+func TestParseTracebacks_SingleFailingTest(t *testing.T) {
+	stderr := "---TRACEBACK test_main.py::test_add\nTraceback (most recent call last):\n  File \"test_main.py\", line 4, in test_add\n    assert add(1, 2) == 4\nAssertionError\n"
+	got := ParseTracebacks(stderr)
+	if len(got) != 1 {
+		t.Fatalf("expected 1 entry, got %d: %v", len(got), got)
+	}
+	msg, ok := got["test_main.py::test_add"]
+	if !ok {
+		t.Fatal("expected key test_main.py::test_add not found")
+	}
+	if msg == "" {
+		t.Error("expected non-empty traceback message")
+	}
+}
+
+func TestParseTracebacks_MultipleFailingTests(t *testing.T) {
+	stderr := "" +
+		"---TRACEBACK test_main.py::test_add\nAssertionError: expected 4\n" +
+		"---TRACEBACK test_main.py::test_sub\nAssertionError: expected 0\n"
+	got := ParseTracebacks(stderr)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 entries, got %d: %v", len(got), got)
+	}
+	if _, ok := got["test_main.py::test_add"]; !ok {
+		t.Error("missing test_add traceback")
+	}
+	if _, ok := got["test_main.py::test_sub"]; !ok {
+		t.Error("missing test_sub traceback")
+	}
+}
+
+func TestParseTracebacks_ModuleImportError(t *testing.T) {
+	// Module-level import failure: runner emits "---TRACEBACK path" (no ::name)
+	stderr := "---TRACEBACK test_main.py\nTraceback (most recent call last):\n  File \"test_main.py\", line 1\n    def bad syntax\nSyntaxError: invalid syntax\n"
+	got := ParseTracebacks(stderr)
+	if len(got) != 1 {
+		t.Fatalf("expected 1 entry, got %d: %v", len(got), got)
+	}
+	msg, ok := got["test_main.py"]
+	if !ok {
+		t.Fatal("expected key test_main.py not found")
+	}
+	if msg == "" {
+		t.Error("expected non-empty traceback message")
+	}
+}

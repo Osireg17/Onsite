@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useRef, useState, useEffect } from 'react'
-import { useProblem } from '@/lib/queries/problems'
+import { useProblem, useSubmitCode } from '@/lib/queries/problems'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import { ErrorState } from '@/components/states/ErrorState'
-import type { UUID } from '@/lib/types'
+import type { UUID, SubmissionResult } from '@/lib/types'
 
 export const Route = createFileRoute('/problems/$id')({
   component: WorkspacePage,
@@ -15,9 +15,11 @@ function WorkspacePage() {
 
   const [fileContents, setFileContents] = useState<Record<string, string>>({})
   const [activeFile, setActiveFile] = useState<string>('')
-  const [sidebarView, setSidebarView] = useState<'problem' | 'explorer'>(
-    'problem',
-  )
+  const [sidebarView, setSidebarView] = useState<'problem' | 'explorer'>('problem')
+  const [submissionResult, setSubmissionResult] = useState<SubmissionResult | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const { mutate: submitCode } = useSubmitCode()
   // Track which problem id has been initialized so that navigating from
   // /problems/a → /problems/b reinitializes with the new problem's files.
   const initializedId = useRef<string | null>(null)
@@ -53,6 +55,25 @@ function WorkspacePage() {
   const specContent =
     problem.files.find((f) => f.role === 'spec')?.content ?? ''
 
+  function handleRun() {
+    // Collect only starter files — test files are read-only and already on the server
+    const files = Object.entries(fileContents)
+      .filter(([path]) => {
+        const meta = problem.files.find((f) => f.path === path)
+        return meta?.role === 'starter'
+      })
+      .map(([path, content]) => ({ path, content }))
+
+    setIsSubmitting(true)
+    submitCode(
+      { problem_id: id as UUID, files },
+      {
+        onSuccess: (result) => setSubmissionResult(result),
+        onSettled: () => setIsSubmitting(false),
+      },
+    )
+  }
+
   return (
     <div className="flex-1 overflow-hidden">
       <WorkspaceLayout
@@ -61,11 +82,14 @@ function WorkspacePage() {
         activeFile={activeFile}
         fileContents={fileContents}
         sidebarView={sidebarView}
+        submissionResult={submissionResult}
+        isSubmitting={isSubmitting}
         onSidebarViewChange={setSidebarView}
         onFileSelect={setActiveFile}
         onFileChange={(path, value) =>
           setFileContents((prev) => ({ ...prev, [path]: value }))
         }
+        onRun={handleRun}
       />
     </div>
   )

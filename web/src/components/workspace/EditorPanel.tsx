@@ -8,16 +8,20 @@ interface EditorPanelProps {
   files: ProblemFile[]
   activeFile: string
   fileContents: Record<string, string>
+  isSubmitting: boolean
   onFileSelect: (path: string) => void
   onFileChange: (path: string, value: string) => void
+  onRun: () => void
 }
 
 export function EditorPanel({
   files,
   activeFile,
   fileContents,
+  isSubmitting,
   onFileSelect,
   onFileChange,
+  onRun,
 }: EditorPanelProps) {
   // source = reference solution — hidden from candidates; spec = rendered in sidebar
   const editorFiles = files.filter(
@@ -56,33 +60,51 @@ export function EditorPanel({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* File tabs — z-10 keeps tabs above Monaco's internal overlay layer */}
-      <div className="relative z-10 flex shrink-0 items-center overflow-x-auto border-b bg-muted/30">
-        {editorFiles.map((file) => {
-          const isActive = activeFile === file.path
-          const label = file.path.split('/').pop() ?? file.path
-          return (
-            <button
-              key={file.path}
-              type="button"
-              title={file.path}
-              onClick={() => onFileSelect(file.path)}
-              className={cn(
-                'flex shrink-0 items-center gap-2 border-r px-4 py-2.5 text-xs font-mono transition-colors',
-                isActive
-                  ? 'border-b-2 border-b-primary bg-background font-medium text-foreground'
-                  : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
-              )}
-            >
-              <span>{label}</span>
-              {file.role === 'test' && (
-                <span className="text-[10px] text-amber-500 opacity-70">
-                  read-only
-                </span>
-              )}
-            </button>
-          )
-        })}
+      {/* Tab bar + Run button — z-10 stays above Monaco's overlay layer */}
+      <div className="relative z-10 flex shrink-0 items-center border-b bg-muted/30">
+        {/* File tabs (scrollable) */}
+        <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
+          {editorFiles.map((file) => {
+            const isActive = activeFile === file.path
+            const label = file.path.split('/').pop() ?? file.path
+            return (
+              <button
+                key={file.path}
+                type="button"
+                title={file.path}
+                onClick={() => onFileSelect(file.path)}
+                className={cn(
+                  'flex shrink-0 items-center gap-2 border-r px-4 py-2.5 text-xs font-mono transition-colors',
+                  isActive
+                    ? 'border-b-2 border-b-primary bg-background font-medium text-foreground'
+                    : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                )}
+              >
+                <span>{label}</span>
+                {file.role === 'test' && (
+                  <span className="text-[10px] text-amber-500 opacity-70">
+                    read-only
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Run button — pinned to the right */}
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={onRun}
+          className={cn(
+            'mx-3 shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+            isSubmitting
+              ? 'cursor-not-allowed bg-primary/50 text-primary-foreground'
+              : 'bg-primary text-primary-foreground hover:bg-primary/90',
+          )}
+        >
+          {isSubmitting ? 'Running…' : 'Run Tests'}
+        </button>
       </div>
 
       {/* Monaco editor container — measured by ResizeObserver for explicit pixel height */}

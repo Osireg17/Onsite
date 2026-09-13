@@ -1,7 +1,8 @@
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import type { ProblemFile } from '@/lib/types'
+import type { ProblemFile, SubmissionResult } from '@/lib/types'
 import { Sidebar } from './Sidebar'
 import { EditorPanel } from './EditorPanel'
+import { ResultsPanel } from './ResultsPanel'
 
 type SidebarView = 'problem' | 'explorer'
 
@@ -11,10 +12,12 @@ interface WorkspaceLayoutProps {
   activeFile: string
   fileContents: Record<string, string>
   sidebarView: SidebarView
+  submissionResult: SubmissionResult | null
+  isSubmitting: boolean
   onSidebarViewChange: (view: SidebarView) => void
   onFileSelect: (path: string) => void
   onFileChange: (path: string, value: string) => void
-  resultsPanel?: React.ReactNode
+  onRun: () => void
 }
 
 export function WorkspaceLayout({
@@ -23,11 +26,15 @@ export function WorkspaceLayout({
   activeFile,
   fileContents,
   sidebarView,
+  submissionResult,
+  isSubmitting,
   onSidebarViewChange,
   onFileSelect,
   onFileChange,
-  resultsPanel,
+  onRun,
 }: WorkspaceLayoutProps) {
+  const showResults = isSubmitting || submissionResult !== null
+
   return (
     <Group direction="horizontal" className="h-full">
       <Panel defaultSize={22} minSize={15}>
@@ -43,21 +50,23 @@ export function WorkspaceLayout({
 
       <Separator className="w-px bg-border hover:w-1 hover:bg-ring transition-all" />
 
-      <Panel defaultSize={resultsPanel ? 52 : 78} minSize={30}>
+      <Panel defaultSize={showResults ? 52 : 78} minSize={30}>
         <EditorPanel
           files={files}
           activeFile={activeFile}
           fileContents={fileContents}
+          isSubmitting={isSubmitting}
           onFileSelect={onFileSelect}
           onFileChange={onFileChange}
+          onRun={onRun}
         />
       </Panel>
 
-      {resultsPanel && (
+      {showResults && (
         <>
           <Separator className="w-px bg-border hover:w-1 hover:bg-ring transition-all" />
           <Panel defaultSize={26} minSize={18}>
-            {resultsPanel}
+            <ResultsPanel result={submissionResult} isSubmitting={isSubmitting} />
           </Panel>
         </>
       )}

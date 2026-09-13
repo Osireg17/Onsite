@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildProblemsPath, PROBLEMS_PAGE_SIZE } from './problems'
+import {
+  buildProblemsPath,
+  buildProblemPath,
+  buildSubmissionsPath,
+  PROBLEMS_PAGE_SIZE,
+} from './problems'
+import type { UUID } from '@/lib/types'
 
 describe('buildProblemsPath', () => {
   it('requests the first unfiltered page with the fixed page size', () => {
@@ -18,5 +24,19 @@ describe('buildProblemsPath', () => {
     ).toBe(
       `/problems?difficulty=medium&domain=social-media&limit=${PROBLEMS_PAGE_SIZE}&offset=40`,
     )
+  })
+})
+
+const testId = '550e8400-e29b-41d4-a716-446655440000' as UUID
+
+describe('buildProblemPath', () => {
+  it('returns the detail path for a given problem id', () => {
+    expect(buildProblemPath(testId)).toBe(`/problems/${testId}`)
+  })
+})
+
+describe('buildSubmissionsPath', () => {
+  it('returns the submission history path for a given problem id', () => {
+    expect(buildSubmissionsPath(testId)).toBe(`/problems/${testId}/submissions`)
   })
 })

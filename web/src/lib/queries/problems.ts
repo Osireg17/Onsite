@@ -1,6 +1,21 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useApiClient } from '@/lib/api'
 import type { Difficulty, Domain } from '@/lib/problems'
+import type {
+  UUID,
+  SubmissionResult,
+  CandidateFile,
+  ProblemDetail,
+  SubmitCodeRequest,
+  ListSubmissionsResponse,
+} from '@/lib/types'
+
+export type {
+  CandidateFile,
+  ProblemDetail,
+  SubmitCodeRequest,
+  ListSubmissionsResponse,
+} from '@/lib/types'
 
 export const PROBLEMS_PAGE_SIZE = 20
 
@@ -16,7 +31,7 @@ export interface ProblemListParams {
 // migrations/000005_add_title_to_problems) — callers should fall back to
 // domain in that case.
 export interface Problem {
-  id: string
+  id: UUID
   domain: string
   task_types: string
   difficulty: string
@@ -62,5 +77,49 @@ export function useProblems(params: ProblemListParams) {
     queryFn: ({ signal }) =>
       apiFetch<ListProblemsResponse>(buildProblemsPath(params), { signal }),
     placeholderData: keepPreviousData,
+  })
+}
+
+export function buildProblemPath(id: UUID): string {
+  return `/problems/${id}`
+}
+
+export function buildSubmissionsPath(problemId: UUID): string {
+  return `/problems/${problemId}/submissions`
+}
+
+export function useProblem(id: UUID) {
+  const apiFetch = useApiClient()
+
+  return useQuery({
+    queryKey: ['problem', id],
+    queryFn: ({ signal }) =>
+      apiFetch<ProblemDetail>(buildProblemPath(id), { signal }),
+  })
+}
+
+export function useSubmitCode() {
+  const apiFetch = useApiClient()
+
+  return useMutation({
+    mutationFn: (req: SubmitCodeRequest) =>
+      apiFetch<SubmissionResult>('/submissions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req),
+      }),
+  })
+}
+
+export function useSubmissionHistory(problemId: UUID, enabled: boolean) {
+  const apiFetch = useApiClient()
+
+  return useQuery({
+    queryKey: ['submissions', problemId],
+    queryFn: ({ signal }) =>
+      apiFetch<ListSubmissionsResponse>(buildSubmissionsPath(problemId), {
+        signal,
+      }),
+    enabled,
   })
 }

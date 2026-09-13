@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ProblemsRouteImport } from './routes/problems'
+import { Route as ProblemsIndexRouteImport } from './routes/problems.index'
+import { Route as ProblemsIdRouteImport } from './routes/problems.$id'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
 
@@ -23,6 +25,16 @@ const ProblemsRoute = ProblemsRouteImport.update({
   id: '/problems',
   path: '/problems',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ProblemsIndexRoute = ProblemsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ProblemsRoute,
+} as any)
+const ProblemsIdRoute = ProblemsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ProblemsRoute,
 } as any)
 const SignInSplatRoute = SignInSplatRouteImport.update({
   id: '/sign-in/$',
@@ -37,34 +49,52 @@ const SignUpSplatRoute = SignUpSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/problems': typeof ProblemsRoute
+  '/problems': typeof ProblemsRouteWithChildren
+  '/problems/$id': typeof ProblemsIdRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/problems/': typeof ProblemsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/problems': typeof ProblemsRoute
+  '/problems/$id': typeof ProblemsIdRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/problems': typeof ProblemsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/problems': typeof ProblemsRoute
+  '/problems': typeof ProblemsRouteWithChildren
+  '/problems/$id': typeof ProblemsIdRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/problems/': typeof ProblemsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/problems' | '/sign-in/$' | '/sign-up/$'
+  fullPaths:
+    | '/'
+    | '/problems'
+    | '/problems/$id'
+    | '/sign-in/$'
+    | '/sign-up/$'
+    | '/problems/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/problems' | '/sign-in/$' | '/sign-up/$'
-  id: '__root__' | '/' | '/problems' | '/sign-in/$' | '/sign-up/$'
+  to: '/' | '/problems/$id' | '/sign-in/$' | '/sign-up/$' | '/problems'
+  id:
+    | '__root__'
+    | '/'
+    | '/problems'
+    | '/problems/$id'
+    | '/sign-in/$'
+    | '/sign-up/$'
+    | '/problems/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ProblemsRoute: typeof ProblemsRoute
+  ProblemsRoute: typeof ProblemsRouteWithChildren
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
 }
@@ -85,6 +115,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProblemsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/problems/': {
+      id: '/problems/'
+      path: '/'
+      fullPath: '/problems/'
+      preLoaderRoute: typeof ProblemsIndexRouteImport
+      parentRoute: typeof ProblemsRoute
+    }
+    '/problems/$id': {
+      id: '/problems/$id'
+      path: '/$id'
+      fullPath: '/problems/$id'
+      preLoaderRoute: typeof ProblemsIdRouteImport
+      parentRoute: typeof ProblemsRoute
+    }
     '/sign-in/$': {
       id: '/sign-in/$'
       path: '/sign-in/$'
@@ -102,9 +146,23 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface ProblemsRouteChildren {
+  ProblemsIdRoute: typeof ProblemsIdRoute
+  ProblemsIndexRoute: typeof ProblemsIndexRoute
+}
+
+const ProblemsRouteChildren: ProblemsRouteChildren = {
+  ProblemsIdRoute: ProblemsIdRoute,
+  ProblemsIndexRoute: ProblemsIndexRoute,
+}
+
+const ProblemsRouteWithChildren = ProblemsRoute._addFileChildren(
+  ProblemsRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ProblemsRoute: ProblemsRoute,
+  ProblemsRoute: ProblemsRouteWithChildren,
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
 }

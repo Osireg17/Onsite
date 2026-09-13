@@ -165,6 +165,35 @@ func writeZipEntry(w *zip.Writer, name string, content []byte) error {
 	return err
 }
 
+// ParseTracebacks splits stderr from testRunnerScript into a map of
+// testID → traceback text. The runner emits "---TRACEBACK id" on its own
+// line immediately before printing each traceback, where id is either
+// "path::test_name" for a failing test function or just "path" for a module
+// that failed to import. Everything from a delimiter to the next (or end of
+// input) is the traceback body for that id. Empty or all-passing stderr
+// returns an empty map.
+func ParseTracebacks(stderr string) map[string]string {
+	out := make(map[string]string)
+	var currentID string
+	var buf strings.Builder
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if id, ok := strings.CutPrefix(line, "---TRACEBACK "); ok {
+			if currentID != "" {
+				out[currentID] = strings.TrimSpace(buf.String())
+			}
+			currentID = strings.TrimSpace(id)
+			buf.Reset()
+		} else if currentID != "" {
+			buf.WriteString(line)
+			buf.WriteByte('\n')
+		}
+	}
+	if currentID != "" {
+		out[currentID] = strings.TrimSpace(buf.String())
+	}
+	return out
+}
+
 // parseTestOutcomes parses testRunnerScript's "PASS path::name" /
 // "FAIL path::name" output lines into Outcomes. Unrecognized lines (stray
 // output, if any) are ignored rather than treated as errors.

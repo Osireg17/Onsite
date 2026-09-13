@@ -66,10 +66,11 @@ type CandidateFile struct {
 
 // TestCaseResult is one graded test's outcome.
 type TestCaseResult struct {
-	TestID string `json:"test_id"`
-	Path   string `json:"path"`
-	Name   string `json:"name"`
-	Passed bool   `json:"passed"`
+	TestID  string `json:"test_id"`
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	Passed  bool   `json:"passed"`
+	Message string `json:"message,omitempty"`
 }
 
 // GradeResult is exactly what gets marshaled into submissions.test_results,
@@ -254,10 +255,16 @@ func Grade(ctx context.Context, client *judge0.Client, implementation, tests []p
 		}, nil
 	}
 
+	tracebacks := grading.ParseTracebacks(result.Stderr)
+
 	caseByID := make(map[string]TestCaseResult, len(outcomes))
 	for testID, passed := range outcomes {
 		path, name, _ := strings.Cut(testID, "::")
-		caseByID[testID] = TestCaseResult{TestID: testID, Path: path, Name: name, Passed: passed}
+		msg := tracebacks[testID]
+		if msg == "" {
+			msg = tracebacks[path] // module-level import error: runner emits "---TRACEBACK path" not "path::name"
+		}
+		caseByID[testID] = TestCaseResult{TestID: testID, Path: path, Name: name, Passed: passed, Message: msg}
 	}
 
 	// A test id statically discovered in the canonical test source but
@@ -270,7 +277,13 @@ func Grade(ctx context.Context, client *judge0.Client, implementation, tests []p
 	// pass while a real test silently never ran.
 	for _, expected := range expectedTestIDs(tests) {
 		if _, ran := caseByID[expected.TestID]; !ran {
-			caseByID[expected.TestID] = expected
+			caseByID[expected.TestID] = TestCaseResult{
+				TestID:  expected.TestID,
+				Path:    expected.Path,
+				Name:    expected.Name,
+				Passed:  false,
+				Message: tracebacks[expected.Path],
+			}
 		}
 	}
 

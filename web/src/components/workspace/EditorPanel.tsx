@@ -9,9 +9,11 @@ interface EditorPanelProps {
   activeFile: string
   fileContents: Record<string, string>
   isSubmitting: boolean
+  sidebarCollapsed: boolean
   onFileSelect: (path: string) => void
   onFileChange: (path: string, value: string) => void
   onRun: () => void
+  onExpandSidebar: () => void
 }
 
 export function EditorPanel({
@@ -19,9 +21,11 @@ export function EditorPanel({
   activeFile,
   fileContents,
   isSubmitting,
+  sidebarCollapsed,
   onFileSelect,
   onFileChange,
   onRun,
+  onExpandSidebar,
 }: EditorPanelProps) {
   // source = reference solution — hidden from candidates; spec = rendered in sidebar
   const editorFiles = files.filter(
@@ -62,6 +66,18 @@ export function EditorPanel({
     <div className="flex h-full flex-col overflow-hidden">
       {/* Tab bar + Run button — z-10 stays above Monaco's overlay layer */}
       <div className="relative z-10 flex shrink-0 items-center border-b bg-muted/30">
+        {/* Expand sidebar button — visible only when sidebar is collapsed */}
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={onExpandSidebar}
+            title="Expand sidebar"
+            className="border-r px-2.5 py-2.5 text-muted-foreground hover:text-foreground transition-colors"
+          >
+            ›
+          </button>
+        )}
+
         {/* File tabs (scrollable) */}
         <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
           {editorFiles.map((file) => {

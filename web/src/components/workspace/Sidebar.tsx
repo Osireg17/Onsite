@@ -13,6 +13,8 @@ interface SidebarProps {
   files: ProblemFile[]
   activeFile: string
   onFileSelect: (path: string) => void
+  isCollapsed: boolean
+  onToggleCollapse: () => void
 }
 
 export function Sidebar({
@@ -22,11 +24,12 @@ export function Sidebar({
   files,
   activeFile,
   onFileSelect,
+  onToggleCollapse,
 }: SidebarProps) {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-muted/20">
       {/* Tab bar */}
-      <div className="flex shrink-0 border-b bg-background/60">
+      <div className="flex shrink-0 items-center border-b bg-background/60">
         {(['problem', 'explorer'] as const).map((v) => (
           <button
             key={v}
@@ -42,6 +45,15 @@ export function Sidebar({
             {v === 'problem' ? 'Problem' : 'Files'}
           </button>
         ))}
+        {/* Collapse sidebar */}
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          title="Collapse sidebar"
+          className="px-2 py-2.5 text-muted-foreground hover:text-foreground transition-colors"
+        >
+          ‹
+        </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">

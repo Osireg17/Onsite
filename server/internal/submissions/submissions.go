@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/osiobomighie/onsite/server/internal/grading"
@@ -89,6 +90,72 @@ type Submission struct {
 	ProblemID uuid.UUID
 	Result    GradeResult
 	CreatedAt time.Time
+}
+
+// HistoryItem is the compact representation of one attempt returned by the
+// per-problem submission history endpoint. Grading internals and submitted
+// file contents are intentionally excluded from this view.
+type HistoryItem struct {
+	ID        uuid.UUID `json:"id"`
+	Passed    bool      `json:"passed"`
+	Language  string    `json:"language"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ListHistory returns one page of a user's submissions for a problem, newest
+// first, together with the total number of matching attempts. The count query
+// starts from problems so an existing problem with no submissions can be
+// distinguished from a missing problem.
+//
+// Preconditions:
+//   - limit > 0 and <= 100
+//   - offset >= 0
+//
+// Signals:
+//   - No problem with problemID exists -> problems.ErrNotFound.
+//   - DB error -> wrapped error.
+func ListHistory(ctx context.Context, pool *pgxpool.Pool, userID string, problemID uuid.UUID, limit, offset int) ([]HistoryItem, int, error) {
+	var total int
+	err := pool.QueryRow(ctx, `
+		SELECT COUNT(s.id)
+		FROM problems p
+		LEFT JOIN submissions s
+		  ON s.problem_id = p.id AND s.user_id = $2
+		WHERE p.id = $1
+		GROUP BY p.id
+	`, problemID, userID).Scan(&total)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, 0, problems.ErrNotFound
+		}
+		return nil, 0, fmt.Errorf("submissions: listing history: counting: %w", err)
+	}
+
+	rows, err := pool.Query(ctx, `
+		SELECT id, passed, language, created_at
+		FROM submissions
+		WHERE user_id = $1 AND problem_id = $2
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3 OFFSET $4
+	`, userID, problemID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("submissions: listing history: querying: %w", err)
+	}
+	defer rows.Close()
+
+	items := []HistoryItem{}
+	for rows.Next() {
+		var item HistoryItem
+		if err := rows.Scan(&item.ID, &item.Passed, &item.Language, &item.CreatedAt); err != nil {
+			return nil, 0, fmt.Errorf("submissions: listing history: scanning row: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("submissions: listing history: iterating rows: %w", err)
+	}
+
+	return items, total, nil
 }
 
 // BuildImplementation validates submitted against canonical's starter-role

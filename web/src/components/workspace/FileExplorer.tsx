@@ -26,7 +26,8 @@ export function FileExplorer({
   activeFile,
   onFileSelect,
 }: FileExplorerProps) {
-  const visible = files.filter((f) => f.role !== 'spec')
+  // source = reference solution (answer key) — never shown to candidates
+  const visible = files.filter((f) => f.role !== 'spec' && f.role !== 'source')
 
   return (
     <ul className="space-y-0.5 p-2">

@@ -17,32 +17,42 @@ export function EditorPanel({
   onFileSelect,
   onFileChange,
 }: EditorPanelProps) {
-  const editorFiles = files.filter((f) => f.role !== 'spec')
+  // source = reference solution — hidden from candidates; spec = rendered in sidebar
+  const editorFiles = files.filter(
+    (f) => f.role !== 'spec' && f.role !== 'source',
+  )
   const activeFileMeta = editorFiles.find((f) => f.path === activeFile)
   const isReadOnly = activeFileMeta?.role === 'test'
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* File tabs */}
-      <div className="flex shrink-0 items-center gap-0 overflow-x-auto border-b bg-muted/30">
-        {editorFiles.map((file) => (
-          <button
-            key={file.path}
-            type="button"
-            onClick={() => onFileSelect(file.path)}
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 border-r px-3 py-2 text-xs font-mono transition-colors',
-              activeFile === file.path
-                ? 'bg-background text-foreground'
-                : 'text-muted-foreground hover:bg-background/50 hover:text-foreground',
-            )}
-          >
-            <span className="truncate max-w-[160px]">{file.path}</span>
-            {file.role === 'test' && (
-              <span className="text-[10px] text-amber-500">🔒</span>
-            )}
-          </button>
-        ))}
+      <div className="flex shrink-0 items-center overflow-x-auto border-b bg-muted/30">
+        {editorFiles.map((file) => {
+          const isActive = activeFile === file.path
+          const label = file.path.split('/').pop() ?? file.path
+          return (
+            <button
+              key={file.path}
+              type="button"
+              title={file.path}
+              onClick={() => onFileSelect(file.path)}
+              className={cn(
+                'flex shrink-0 items-center gap-2 border-r px-4 py-2.5 text-xs font-mono transition-colors',
+                isActive
+                  ? 'border-b-2 border-b-primary bg-background font-medium text-foreground'
+                  : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+              )}
+            >
+              <span>{label}</span>
+              {file.role === 'test' && (
+                <span className="text-[10px] text-amber-500 opacity-70">
+                  read-only
+                </span>
+              )}
+            </button>
+          )
+        })}
       </div>
 
       {/* Monaco editor */}

@@ -16,6 +16,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -169,4 +170,74 @@ func TestSubmit_FullHappyPath(t *testing.T) {
 		t.Errorf("expected Passed=true, got %+v", sub.Result)
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM submissions WHERE id = $1`, sub.ID) })
+}
+
+func insertHistorySubmission(t *testing.T, ctx context.Context, pool *pgxpool.Pool, userID string, problemID uuid.UUID, passed bool, createdAt time.Time) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	_, err := pool.Exec(ctx, `
+		INSERT INTO submissions (id, user_id, problem_id, language, file_manifest, test_results, passed, created_at)
+		VALUES ($1, $2, $3, 'python', '[]'::jsonb, '{}'::jsonb, $4, $5)
+	`, id, userID, problemID, passed, createdAt)
+	if err != nil {
+		t.Fatalf("inserting history submission: %v", err)
+	}
+	return id
+}
+
+func TestListHistory_FiltersOrdersPaginatesAndCounts(t *testing.T) {
+	pool, ctx := newTestPool(t)
+	problemID := insertTestProblemWithVariant(t, ctx, pool, nil)
+	otherProblemID := insertTestProblemWithVariant(t, ctx, pool, nil)
+	base := time.Date(2026, time.September, 12, 12, 0, 0, 0, time.UTC)
+
+	oldestID := insertHistorySubmission(t, ctx, pool, "user_123", problemID, false, base)
+	middleID := insertHistorySubmission(t, ctx, pool, "user_123", problemID, true, base.Add(time.Minute))
+	insertHistorySubmission(t, ctx, pool, "user_123", problemID, false, base.Add(2*time.Minute))
+	insertHistorySubmission(t, ctx, pool, "other_user", problemID, true, base.Add(3*time.Minute))
+	insertHistorySubmission(t, ctx, pool, "user_123", otherProblemID, true, base.Add(4*time.Minute))
+
+	items, total, err := ListHistory(ctx, pool, "user_123", problemID, 2, 1)
+	if err != nil {
+		t.Fatalf("ListHistory failed: %v", err)
+	}
+	if total != 3 {
+		t.Fatalf("expected total=3, got %d", total)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(items))
+	}
+	if items[0].ID != middleID || items[1].ID != oldestID {
+		t.Errorf("expected middle then oldest submission, got %s then %s", items[0].ID, items[1].ID)
+	}
+	if !items[0].Passed || items[1].Passed {
+		t.Errorf("expected passing then failing attempts, got %+v", items)
+	}
+	for _, item := range items {
+		if item.Language != "python" {
+			t.Errorf("expected language=python, got %q", item.Language)
+		}
+	}
+}
+
+func TestListHistory_ExistingProblemWithoutAttemptsReturnsEmpty(t *testing.T) {
+	pool, ctx := newTestPool(t)
+	problemID := insertTestProblemWithVariant(t, ctx, pool, nil)
+
+	items, total, err := ListHistory(ctx, pool, "user_123", problemID, 20, 0)
+	if err != nil {
+		t.Fatalf("ListHistory failed: %v", err)
+	}
+	if total != 0 || len(items) != 0 || items == nil {
+		t.Fatalf("expected non-nil empty history and total=0, got items=%v total=%d", items, total)
+	}
+}
+
+func TestListHistory_MissingProblemReturnsErrNotFound(t *testing.T) {
+	pool, ctx := newTestPool(t)
+
+	_, _, err := ListHistory(ctx, pool, "user_123", uuid.New(), 20, 0)
+	if !errors.Is(err, problems.ErrNotFound) {
+		t.Fatalf("expected problems.ErrNotFound, got %v", err)
+	}
 }

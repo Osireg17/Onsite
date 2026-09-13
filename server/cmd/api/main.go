@@ -110,6 +110,9 @@ func main() {
 				Files:      files,
 			}, nil
 		}))
+		r.Get("/problems/{id}/submissions", handlers.ListSubmissionHistoryHandler(func(ctx context.Context, userID string, problemID uuid.UUID, limit, offset int) ([]submissions.HistoryItem, int, error) {
+			return submissions.ListHistory(ctx, pool, userID, problemID, limit, offset)
+		}))
 		r.Post("/submissions", handlers.CreateSubmissionHandler(func(ctx context.Context, userID string, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
 			return submissions.Submit(ctx, pool, storageClient, judge0Client, userID, problemID, files)
 		}))

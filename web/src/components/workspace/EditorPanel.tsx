@@ -1,4 +1,6 @@
-import Editor from '@monaco-editor/react'
+import Editor, { type OnMount } from '@monaco-editor/react'
+import { useEffect, useRef } from 'react'
+import type { editor } from 'monaco-editor'
 import { cn } from '@/lib/utils'
 import type { ProblemFile } from '@/lib/types'
 
@@ -23,6 +25,19 @@ export function EditorPanel({
   )
   const activeFileMeta = editorFiles.find((f) => f.path === activeFile)
   const isReadOnly = activeFileMeta?.role === 'test'
+
+  const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
+  const handleMount: OnMount = (e) => { editorRef.current = e }
+
+  // @monaco-editor/react doesn't reliably re-render when value prop changes,
+  // so we drive file switching imperatively.
+  useEffect(() => {
+    const e = editorRef.current
+    if (!e) return
+    const incoming = fileContents[activeFile] ?? ''
+    if (e.getValue() !== incoming) e.setValue(incoming)
+    e.updateOptions({ readOnly: isReadOnly })
+  }, [activeFile]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -61,7 +76,8 @@ export function EditorPanel({
         <Editor
           height="100%"
           language="python"
-          value={fileContents[activeFile] ?? ''}
+          defaultValue={fileContents[activeFile] ?? ''}
+          onMount={handleMount}
           onChange={(value) => {
             if (!isReadOnly) {
               onFileChange(activeFile, value ?? '')

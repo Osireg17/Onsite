@@ -34,7 +34,7 @@ function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
       <Nav />
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 flex flex-col">{children}</main>
       <Footer />
       <TanStackRouterDevtools position="bottom-right" />
     </div>

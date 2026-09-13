@@ -54,7 +54,7 @@ function WorkspacePage() {
     problem.files.find((f) => f.role === 'spec')?.content ?? ''
 
   return (
-    <div className="h-full overflow-hidden">
+    <div className="flex-1 overflow-hidden">
       <WorkspaceLayout
         files={problem.files}
         specContent={specContent}

@@ -32,9 +32,7 @@ function WorkspacePage() {
     }
     setFileContents(contents)
 
-    const firstEditable = problem.files.find(
-      (f) => f.role === 'starter' || f.role === 'source',
-    )
+    const firstEditable = problem.files.find((f) => f.role === 'starter')
     if (firstEditable) setActiveFile(firstEditable.path)
   }, [problem])
 

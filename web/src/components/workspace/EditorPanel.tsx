@@ -26,8 +26,8 @@ export function EditorPanel({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* File tabs */}
-      <div className="flex shrink-0 items-center overflow-x-auto border-b bg-muted/30">
+      {/* File tabs — z-10 keeps tabs above Monaco's internal overlay layer */}
+      <div className="relative z-10 flex shrink-0 items-center overflow-x-auto border-b bg-muted/30">
         {editorFiles.map((file) => {
           const isActive = activeFile === file.path
           const label = file.path.split('/').pop() ?? file.path
@@ -55,8 +55,9 @@ export function EditorPanel({
         })}
       </div>
 
-      {/* Monaco editor */}
-      <div className="min-h-0 flex-1">
+      {/* Monaco editor — absolute inset-0 gives Monaco a measured pixel height */}
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0">
         <Editor
           height="100%"
           language="python"
@@ -80,6 +81,7 @@ export function EditorPanel({
           }}
           theme="vs-dark"
         />
+        </div>
       </div>
     </div>
   )

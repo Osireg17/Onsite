@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels'
 import type { ProblemFile, SubmissionResult } from '@/lib/types'
 import { Sidebar } from './Sidebar'
@@ -21,6 +21,9 @@ interface WorkspaceLayoutProps {
   onRun: () => void
 }
 
+// Height of the results drawer when visible — enough for ~9 test rows + header.
+const RESULTS_HEIGHT = 280
+
 export function WorkspaceLayout({
   files,
   specContent,
@@ -35,17 +38,9 @@ export function WorkspaceLayout({
   onRun,
 }: WorkspaceLayoutProps) {
   const sidebarPanelRef = usePanelRef()
-  const resultsPanelRef = usePanelRef()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const showResults = isSubmitting || submissionResult !== null
-
-  // Auto-expand results panel when a run starts
-  useEffect(() => {
-    if (showResults) {
-      resultsPanelRef.current?.expand()
-    }
-  }, [showResults]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function toggleSidebar() {
     if (sidebarCollapsed) {
@@ -58,14 +53,15 @@ export function WorkspaceLayout({
   }
 
   return (
-    <Group direction="horizontal" className="h-full">
-      {/* Sidebar — collapsible */}
+    <Group orientation="horizontal" className="h-full">
+      {/* ── Left: problem description / file explorer ── */}
       <Panel
         panelRef={sidebarPanelRef}
         collapsible
         collapsedSize={0}
-        defaultSize={22}
-        minSize={15}
+        defaultSize={30}
+        minSize={18}
+        className="overflow-hidden"
       >
         <Sidebar
           view={sidebarView}
@@ -79,40 +75,37 @@ export function WorkspaceLayout({
         />
       </Panel>
 
-      <Separator className="w-px bg-border hover:w-1 hover:bg-ring transition-all" />
+      <Separator className="w-px bg-border hover:w-1 hover:bg-ring transition-all cursor-col-resize" />
 
-      {/* Editor + Results stacked vertically */}
-      <Panel defaultSize={78} minSize={30}>
-        <Group direction="vertical" className="h-full">
-          <Panel defaultSize={showResults ? 60 : 100} minSize={30}>
-            <EditorPanel
-              files={files}
-              activeFile={activeFile}
-              fileContents={fileContents}
-              isSubmitting={isSubmitting}
-              sidebarCollapsed={sidebarCollapsed}
-              onFileSelect={onFileSelect}
-              onFileChange={onFileChange}
-              onRun={onRun}
-              onExpandSidebar={toggleSidebar}
-            />
-          </Panel>
+      {/* ── Right: editor on top, results drawer at bottom ──
+          Uses position:absolute so the editor height adjusts reliably without
+          relying on CSS percentage height chains through flex-allocated parents. */}
+      <Panel defaultSize={70} minSize={30} className="relative overflow-hidden">
+        {/* Editor — fills everything above the results drawer */}
+        <div
+          className="absolute inset-x-0 top-0 overflow-hidden transition-[bottom] duration-200"
+          style={{ bottom: showResults ? RESULTS_HEIGHT : 0 }}
+        >
+          <EditorPanel
+            files={files}
+            activeFile={activeFile}
+            fileContents={fileContents}
+            isSubmitting={isSubmitting}
+            sidebarCollapsed={sidebarCollapsed}
+            onFileSelect={onFileSelect}
+            onFileChange={onFileChange}
+            onRun={onRun}
+            onExpandSidebar={toggleSidebar}
+          />
+        </div>
 
-          {showResults && (
-            <>
-              <Separator className="h-px bg-border hover:h-1 hover:bg-ring transition-all" />
-              <Panel
-                panelRef={resultsPanelRef}
-                collapsible
-                collapsedSize={0}
-                defaultSize={40}
-                minSize={15}
-              >
-                <ResultsPanel result={submissionResult} isSubmitting={isSubmitting} />
-              </Panel>
-            </>
-          )}
-        </Group>
+        {/* Results drawer — slides up from the bottom */}
+        <div
+          className="absolute inset-x-0 bottom-0 overflow-hidden border-t bg-background transition-[height] duration-200"
+          style={{ height: showResults ? RESULTS_HEIGHT : 0 }}
+        >
+          <ResultsPanel result={submissionResult} isSubmitting={isSubmitting} />
+        </div>
       </Panel>
     </Group>
   )

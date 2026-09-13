@@ -107,7 +107,7 @@ export function EditorPanel({
           })}
         </div>
 
-        {/* Run button — pinned to the right */}
+        {/* Run button — pinned to the right of the tab bar */}
         <button
           type="button"
           disabled={isSubmitting}

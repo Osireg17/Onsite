@@ -1,0 +1,118 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/osiobomighie/onsite/server/internal/problems"
+	"go.uber.org/zap"
+)
+
+var validDifficulties = map[string]bool{
+	string(generation.DifficultyEasy):   true,
+	string(generation.DifficultyMedium): true,
+	string(generation.DifficultyHard):   true,
+}
+
+var validDomains = map[string]bool{
+	string(generation.DomainFintech):      true,
+	string(generation.DomainHealthcare):   true,
+	string(generation.DomainEcommerce):    true,
+	string(generation.DomainLogistics):    true,
+	string(generation.DomainSocialMedia):  true,
+	string(generation.DomainEdtech):       true,
+	string(generation.DomainTravel):       true,
+	string(generation.DomainHRRecruiting): true,
+	string(generation.DomainRealEstate):   true,
+	string(generation.DomainDevToolsSaaS): true,
+}
+
+// parseListParams extracts and validates the difficulty, domain, limit, and
+// offset query params from r. Absent params use their defaults (limit=20,
+// offset=0, no filter). Returns an error for any invalid value so the caller
+// can respond 400 without knowing the validation rules.
+func parseListParams(r *http.Request) (problems.ListParams, error) {
+	params := problems.ListParams{
+		Limit:  20,
+		Offset: 0,
+	}
+
+	q := r.URL.Query()
+
+	if d := q.Get("difficulty"); d != "" {
+		if !validDifficulties[d] {
+			return params, fmt.Errorf("invalid difficulty %q: must be easy, medium, or hard", d)
+		}
+		params.Difficulty = &d
+	}
+
+	if dom := q.Get("domain"); dom != "" {
+		if !validDomains[dom] {
+			return params, fmt.Errorf("invalid domain %q", dom)
+		}
+		params.Domain = &dom
+	}
+
+	if l := q.Get("limit"); l != "" {
+		v, err := strconv.Atoi(l)
+		if err != nil || v <= 0 || v > 100 {
+			return params, fmt.Errorf("invalid limit %q: must be an integer between 1 and 100", l)
+		}
+		params.Limit = v
+	}
+
+	if o := q.Get("offset"); o != "" {
+		v, err := strconv.Atoi(o)
+		if err != nil || v < 0 {
+			return params, fmt.Errorf("invalid offset %q: must be a non-negative integer", o)
+		}
+		params.Offset = v
+	}
+
+	return params, nil
+}
+
+// problemLister is the repository call the handler depends on. Using a
+// function type rather than the pool directly keeps the handler testable
+// without a live database.
+type problemLister func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error)
+
+type listProblemsResponse struct {
+	Data   []problems.Problem `json:"data"`
+	Total  int                `json:"total"`
+	Limit  int                `json:"limit"`
+	Offset int                `json:"offset"`
+}
+
+func ListProblemsHandler(lister problemLister) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		params, err := parseListParams(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		probs, total, err := lister(r.Context(), params)
+		if err != nil {
+			zap.L().Error("list problems failed", zap.Error(err))
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
+
+		resp := listProblemsResponse{
+			Data:   probs,
+			Total:  total,
+			Limit:  params.Limit,
+			Offset: params.Offset,
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(resp); err != nil {
+			zap.L().Error("encoding list problems response", zap.Error(err))
+		}
+	}
+}

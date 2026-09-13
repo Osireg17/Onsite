@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/osiobomighie/onsite/server/cmd/api/handlers"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	authMiddleware "github.com/osiobomighie/onsite/server/internal/middleware"
@@ -82,10 +83,10 @@ func main() {
 
 	r.Group(func(r chi.Router) {
 		r.Use(authMiddleware.RequireAuth)
-		r.Get("/problems", listProblemsHandler(func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error) {
+		r.Get("/problems", handlers.ListProblemsHandler(func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error) {
 			return problems.ListProblems(ctx, pool, params)
 		}))
-		r.Get("/problems/{id}", getProblemHandler(func(ctx context.Context, id uuid.UUID, language string) (*getProblemResponse, error) {
+		r.Get("/problems/{id}", handlers.GetProblemHandler(func(ctx context.Context, id uuid.UUID, language string) (*handlers.GetProblemResponse, error) {
 			variant, err := problems.GetProblemVariant(ctx, pool, id, language)
 			if err != nil {
 				return nil, err
@@ -99,7 +100,7 @@ func main() {
 				files[i] = problems.ProblemFile{Path: m.Path, Role: m.Role, Content: string(content)}
 			}
 			p := variant.Problem
-			return &getProblemResponse{
+			return &handlers.GetProblemResponse{
 				ID:         p.ID,
 				Domain:     p.Domain,
 				Difficulty: p.Difficulty,
@@ -109,7 +110,7 @@ func main() {
 				Files:      files,
 			}, nil
 		}))
-		r.Post("/submissions", createSubmissionHandler(func(ctx context.Context, userID string, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
+		r.Post("/submissions", handlers.CreateSubmissionHandler(func(ctx context.Context, userID string, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
 			return submissions.Submit(ctx, pool, storageClient, judge0Client, userID, problemID, files)
 		}))
 	})

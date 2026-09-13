@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -207,7 +208,12 @@ export function ProblemBrowse({
 
               return (
                 <li key={problem.id}>
-                  <Card className="h-full">
+                  <Link
+                    to="/problems/$id"
+                    params={{ id: problem.id }}
+                    className="block h-full"
+                  >
+                  <Card className="h-full transition-shadow hover:shadow-md">
                     <CardHeader>
                       <CardTitle>{title}</CardTitle>
                       {problem.title ? (
@@ -239,6 +245,7 @@ export function ProblemBrowse({
                       </div>
                     </CardContent>
                   </Card>
+                  </Link>
                 </li>
               )
             })}

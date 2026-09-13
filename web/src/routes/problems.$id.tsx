@@ -18,14 +18,14 @@ function WorkspacePage() {
   const [sidebarView, setSidebarView] = useState<'problem' | 'explorer'>(
     'problem',
   )
-  const initialized = useRef(false)
+  // Track which problem id has been initialized so that navigating from
+  // /problems/a → /problems/b reinitializes with the new problem's files.
+  const initializedId = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!problem || initialized.current) return
-    initialized.current = true
+    if (!problem || initializedId.current === id) return
+    initializedId.current = id
 
-    // All files go into fileContents — Monaco needs the value even for
-    // read-only tabs (test files). spec files are filtered out in the editor.
     const contents: Record<string, string> = {}
     for (const file of problem.files) {
       contents[file.path] = file.content
@@ -34,7 +34,7 @@ function WorkspacePage() {
 
     const firstEditable = problem.files.find((f) => f.role === 'starter')
     if (firstEditable) setActiveFile(firstEditable.path)
-  }, [problem])
+  }, [problem, id])
 
   if (isPending) {
     return (

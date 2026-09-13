@@ -91,13 +91,17 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
-			files := make([]problems.ProblemFile, len(variant.Manifest))
-			for i, m := range variant.Manifest {
+			// source files are the reference solution — never send them to candidates.
+			files := make([]problems.ProblemFile, 0, len(variant.Manifest))
+			for _, m := range variant.Manifest {
+				if m.Role == problems.RoleSource {
+					continue
+				}
 				content, err := storageClient.GetObject(ctx, m.ObjectKey)
 				if err != nil {
 					return nil, err
 				}
-				files[i] = problems.ProblemFile{Path: m.Path, Role: m.Role, Content: string(content)}
+				files = append(files, problems.ProblemFile{Path: m.Path, Role: m.Role, Content: string(content)})
 			}
 			p := variant.Problem
 			return &handlers.GetProblemResponse{

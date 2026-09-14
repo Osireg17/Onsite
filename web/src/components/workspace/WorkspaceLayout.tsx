@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels'
 import type { ProblemFile, SubmissionResult } from '@/lib/types'
+import { useEditorSettings } from '@/hooks/useEditorSettings'
 import { Sidebar } from './Sidebar'
 import { EditorPanel } from './EditorPanel'
 import { ResultsPanel } from './ResultsPanel'
@@ -39,6 +40,7 @@ export function WorkspaceLayout({
 }: WorkspaceLayoutProps) {
   const sidebarPanelRef = usePanelRef()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const { settings, setSettings } = useEditorSettings()
 
   const showResults = isSubmitting || submissionResult !== null
 
@@ -92,10 +94,12 @@ export function WorkspaceLayout({
             fileContents={fileContents}
             isSubmitting={isSubmitting}
             sidebarCollapsed={sidebarCollapsed}
+            settings={settings}
             onFileSelect={onFileSelect}
             onFileChange={onFileChange}
             onRun={onRun}
             onExpandSidebar={toggleSidebar}
+            onSettingsChange={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
           />
         </div>
 

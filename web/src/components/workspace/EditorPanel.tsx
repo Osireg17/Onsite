@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { editor } from 'monaco-editor'
 import { cn } from '@/lib/utils'
 import type { ProblemFile } from '@/lib/types'
+import type { EditorSettings } from '@/hooks/useEditorSettings'
+import { SettingsPopover } from './SettingsPopover'
 
 interface EditorPanelProps {
   files: ProblemFile[]
@@ -10,10 +12,12 @@ interface EditorPanelProps {
   fileContents: Record<string, string>
   isSubmitting: boolean
   sidebarCollapsed: boolean
+  settings: EditorSettings
   onFileSelect: (path: string) => void
   onFileChange: (path: string, value: string) => void
   onRun: () => void
   onExpandSidebar: () => void
+  onSettingsChange: (patch: Partial<EditorSettings>) => void
 }
 
 export function EditorPanel({
@@ -22,10 +26,12 @@ export function EditorPanel({
   fileContents,
   isSubmitting,
   sidebarCollapsed,
+  settings,
   onFileSelect,
   onFileChange,
   onRun,
   onExpandSidebar,
+  onSettingsChange,
 }: EditorPanelProps) {
   // source = reference solution — hidden from candidates; spec = rendered in sidebar
   const editorFiles = files.filter(
@@ -38,8 +44,6 @@ export function EditorPanel({
   const handleMount: OnMount = (e) => { editorRef.current = e }
 
   // ResizeObserver gives Monaco a concrete pixel height so it fills the panel.
-  // CSS flex/percentage chains can't reliably propagate a measured height into
-  // Monaco's init call — the observer fires after layout with actual pixels.
   const monacoContainerRef = useRef<HTMLDivElement>(null)
   const [monacoHeight, setMonacoHeight] = useState(0)
   useEffect(() => {
@@ -52,8 +56,7 @@ export function EditorPanel({
     return () => ro.disconnect()
   }, [])
 
-  // @monaco-editor/react doesn't reliably re-render when value prop changes,
-  // so we drive file switching imperatively.
+  // Drive file switching imperatively — value prop is unreliable after mount.
   useEffect(() => {
     const e = editorRef.current
     if (!e) return
@@ -64,9 +67,8 @@ export function EditorPanel({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Tab bar + Run button — z-10 stays above Monaco's overlay layer */}
+      {/* Tab bar */}
       <div className="relative z-10 flex shrink-0 items-center border-b bg-muted/30">
-        {/* Expand sidebar button — visible only when sidebar is collapsed */}
         {sidebarCollapsed && (
           <button
             type="button"
@@ -78,7 +80,6 @@ export function EditorPanel({
           </button>
         )}
 
-        {/* File tabs (scrollable) */}
         <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
           {editorFiles.map((file) => {
             const isActive = activeFile === file.path
@@ -107,13 +108,14 @@ export function EditorPanel({
           })}
         </div>
 
-        {/* Run button — pinned to the right of the tab bar */}
+        <SettingsPopover settings={settings} onChange={onSettingsChange} />
+
         <button
           type="button"
           disabled={isSubmitting}
           onClick={onRun}
           className={cn(
-            'mx-3 shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+            'mx-2 shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
             isSubmitting
               ? 'cursor-not-allowed bg-primary/50 text-primary-foreground'
               : 'bg-primary text-primary-foreground hover:bg-primary/90',
@@ -123,7 +125,6 @@ export function EditorPanel({
         </button>
       </div>
 
-      {/* Monaco editor container — measured by ResizeObserver for explicit pixel height */}
       <div ref={monacoContainerRef} className="min-h-0 flex-1">
         {monacoHeight > 0 && (
           <Editor
@@ -138,12 +139,12 @@ export function EditorPanel({
             }}
             options={{
               readOnly: isReadOnly,
-              fontSize: 13,
-              minimap: { enabled: false },
-              lineNumbers: 'on',
-              wordWrap: 'off',
+              fontSize: settings.fontSize,
+              tabSize: settings.tabSize,
+              minimap: { enabled: settings.minimap },
+              lineNumbers: settings.lineNumbers,
+              wordWrap: settings.wordWrap ? 'on' : 'off',
               scrollBeyondLastLine: false,
-              tabSize: 4,
               insertSpaces: true,
               renderLineHighlight: 'line',
               cursorBlinking: 'smooth',

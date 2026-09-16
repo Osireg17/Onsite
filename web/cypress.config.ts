@@ -10,6 +10,7 @@ if (existsSync(ENV_FILE)) {
 
 export default defineConfig({
   allowCypressEnv: true,
+  expose: { hasBackend: !process.env.CI },
   e2e: {
     baseUrl: 'http://localhost:5173',
     setupNodeEvents(on, config) {
@@ -17,8 +18,8 @@ export default defineConfig({
         if (!process.env[key]) {
           throw new Error(
             `${key} is not set. Locally it is read from ${ENV_FILE}; in CI it ` +
-            `comes from the repository secret of the same name, wired up in ` +
-            `.github/workflows/ci.yml.`,
+              `comes from the repository secret of the same name, wired up in ` +
+              `.github/workflows/ci.yml.`,
           )
         }
       }

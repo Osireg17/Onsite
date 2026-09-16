@@ -31,7 +31,7 @@ export default defineRailway(() => {
 
   const Web = service("web", {
     source: OnsiteRoot,
-    build: "corepack enable && cd web && yarn install --immutable && yarn build && cd ../server && go build -o ../out ./cmd/webserver",
+    build: "echo '--- pwd ---' && pwd && echo '--- ls ---' && ls -la && corepack enable && cd web && yarn install --immutable && yarn build && cd ../server && go build -o ../out ./cmd/webserver",
     start: "./out",
     healthcheck: "/health",
     deploy: { restartPolicyType: "ON_FAILURE", restartPolicyMaxRetries: 10 },

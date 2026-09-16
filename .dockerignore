@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/.yarn/install-state.gz
+web/dist
+server/out
+server/bin
+**/.env
+**/.env.*
+!**/.env.example

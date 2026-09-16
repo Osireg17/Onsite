@@ -11,7 +11,6 @@ export const Route = createFileRoute('/problems/$id')({
   staticData: { fullBleed: true },
 })
 
-
 function WorkspacePage() {
   const { id } = Route.useParams()
   const { data: problem, isPending, isError, refetch } = useProblem(id as UUID)
@@ -29,7 +28,6 @@ function WorkspacePage() {
   if (isError || !problem) {
     return <ErrorState onRetry={() => void refetch()} />
   }
-
 
   return <Workspace key={problem.id} problem={problem} />
 }

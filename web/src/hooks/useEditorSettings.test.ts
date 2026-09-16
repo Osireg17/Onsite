@@ -3,7 +3,13 @@ import { sanitise, DEFAULT_SETTINGS } from './useEditorSettings'
 
 describe('sanitise', () => {
   it('accepts a fully valid object', () => {
-    const input = { fontSize: 16, tabSize: 2, wordWrap: true, minimap: true, lineNumbers: 'relative' }
+    const input = {
+      fontSize: 16,
+      tabSize: 2,
+      wordWrap: true,
+      minimap: true,
+      lineNumbers: 'relative',
+    }
     expect(sanitise(input)).toEqual(input)
   })
 
@@ -15,7 +21,9 @@ describe('sanitise', () => {
   })
 
   it('rejects fontSize that is a string', () => {
-    expect(sanitise({ fontSize: 'large' }).fontSize).toBe(DEFAULT_SETTINGS.fontSize)
+    expect(sanitise({ fontSize: 'large' }).fontSize).toBe(
+      DEFAULT_SETTINGS.fontSize,
+    )
   })
 
   it('rejects fontSize below minimum (8)', () => {
@@ -35,11 +43,15 @@ describe('sanitise', () => {
   })
 
   it('rejects invalid lineNumbers string', () => {
-    expect(sanitise({ lineNumbers: 'invalid' }).lineNumbers).toBe(DEFAULT_SETTINGS.lineNumbers)
+    expect(sanitise({ lineNumbers: 'invalid' }).lineNumbers).toBe(
+      DEFAULT_SETTINGS.lineNumbers,
+    )
   })
 
   it('rejects non-boolean wordWrap', () => {
-    expect(sanitise({ wordWrap: 'yes' }).wordWrap).toBe(DEFAULT_SETTINGS.wordWrap)
+    expect(sanitise({ wordWrap: 'yes' }).wordWrap).toBe(
+      DEFAULT_SETTINGS.wordWrap,
+    )
   })
 
   it('rejects non-boolean minimap', () => {

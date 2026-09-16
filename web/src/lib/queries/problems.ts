@@ -23,7 +23,6 @@ export interface ProblemListParams {
   page: number
 }
 
-
 export interface Problem {
   id: UUID
   domain: string

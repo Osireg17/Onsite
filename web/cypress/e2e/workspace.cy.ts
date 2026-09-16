@@ -1,9 +1,6 @@
-
-
 import { signInTestUser } from '../support/auth'
 
 const PROBLEM_ID = 'e2e-layout-problem'
-
 
 const LONG_SPEC = [
   '# Logistics Service',
@@ -227,7 +224,6 @@ describe('problem workspace layout', () => {
       .invoke('outerWidth')
       .then((before) => {
         cy.get('button[title="Collapse sidebar"]').click()
-
 
         cy.get(GUARD)
           .invoke('outerWidth')

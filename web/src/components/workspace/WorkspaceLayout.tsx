@@ -52,9 +52,7 @@ export function WorkspaceLayout({
   }
 
   return (
-
     <Group orientation="horizontal">
-
       <Panel
         panelRef={sidebarPanelRef}
         collapsible

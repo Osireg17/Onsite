@@ -35,9 +35,7 @@ export function ResultsPanel({ result, isSubmitting }: ResultsPanelProps) {
       <div
         className={cn(
           'shrink-0 border-b px-4 py-3 text-sm font-medium',
-          result.passed
-            ? 'bg-pass/10 text-pass'
-            : 'bg-fail/10 text-fail',
+          result.passed ? 'bg-pass/10 text-pass' : 'bg-fail/10 text-fail',
         )}
       >
         {result.passed

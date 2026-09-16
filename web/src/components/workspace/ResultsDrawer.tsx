@@ -27,7 +27,6 @@ export function ResultsDrawer({
   onToggle,
 }: ResultsDrawerProps) {
   return (
-
     <div
       data-testid="results-drawer"
       className="flex max-h-[min(280px,45%)] shrink-0 flex-col overflow-hidden border-t bg-background"

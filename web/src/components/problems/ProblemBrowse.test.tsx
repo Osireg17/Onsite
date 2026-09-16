@@ -2,12 +2,13 @@ import { fireEvent, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 import { renderWithRouter } from '@/test-utils'
+import type { ListProblemsResponse } from '@/lib/queries/problems'
 import { ProblemBrowse } from './ProblemBrowse'
 
-const problems = {
+const problems: ListProblemsResponse = {
   data: [
     {
-      id: 'problem-1',
+      id: 'problem-1' as ListProblemsResponse['data'][number]['id'],
       domain: 'hr-recruiting',
       task_types: 'bug-fix+feature-extension',
       difficulty: 'hard',
@@ -152,7 +153,9 @@ describe('ProblemBrowse', () => {
 
   it('keeps results visible while updating and exposes refresh recovery', async () => {
     const props = defaultProps()
-    await renderWithRouter(<ProblemBrowse {...props} isUpdating hasRefreshError />)
+    await renderWithRouter(
+      <ProblemBrowse {...props} isUpdating hasRefreshError />,
+    )
 
     expect(screen.getByText('Candidate Ranking Tiebreaker')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Updating')

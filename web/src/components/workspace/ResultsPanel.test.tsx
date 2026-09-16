@@ -3,10 +3,13 @@ import { describe, it, expect } from 'vitest'
 import { ResultsPanel } from './ResultsPanel'
 import type { SubmissionResult } from '@/lib/types'
 
-function makeResult(overrides: Partial<SubmissionResult> = {}): SubmissionResult {
+function makeResult(
+  overrides: Partial<SubmissionResult> = {},
+): SubmissionResult {
   return {
     id: '00000000-0000-0000-0000-000000000001' as SubmissionResult['id'],
-    problem_id: '00000000-0000-0000-0000-000000000002' as SubmissionResult['problem_id'],
+    problem_id:
+      '00000000-0000-0000-0000-000000000002' as SubmissionResult['problem_id'],
     status: 'completed',
     status_description: '',
     passed: true,
@@ -69,7 +72,13 @@ describe('ResultsPanel', () => {
     const result = makeResult({
       passed: false,
       cases: [
-        { test_id: 't1', path: 'test.py', name: 'test_bad', passed: false, message },
+        {
+          test_id: 't1',
+          path: 'test.py',
+          name: 'test_bad',
+          passed: false,
+          message,
+        },
       ],
     })
     render(<ResultsPanel result={result} isSubmitting={false} />)

@@ -29,3 +29,6 @@ cypress/screenshots
 *.njsproj
 *.sln
 *.sw?
+
+# Cypress test-user credentials — copy cypress.env.json.example and fill in
+cypress.env.json

@@ -213,38 +213,38 @@ export function ProblemBrowse({
                     params={{ id: problem.id }}
                     className="block h-full"
                   >
-                  <Card className="h-full transition-shadow hover:shadow-md">
-                    <CardHeader>
-                      <CardTitle>{title}</CardTitle>
-                      {problem.title ? (
-                        <CardDescription>
-                          {getDomainLabel(problem.domain)}
-                        </CardDescription>
-                      ) : null}
-                      <CardAction>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            'capitalize',
-                            difficultyBadgeClasses[difficulty],
+                    <Card className="h-full transition-shadow hover:shadow-md">
+                      <CardHeader>
+                        <CardTitle>{title}</CardTitle>
+                        {problem.title ? (
+                          <CardDescription>
+                            {getDomainLabel(problem.domain)}
+                          </CardDescription>
+                        ) : null}
+                        <CardAction>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'capitalize',
+                              difficultyBadgeClasses[difficulty],
+                            )}
+                          >
+                            {problem.difficulty}
+                          </Badge>
+                        </CardAction>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="flex flex-wrap gap-2">
+                          {getTaskTypeLabels(problem.task_types).map(
+                            (taskType) => (
+                              <Badge key={taskType} variant="secondary">
+                                {taskType}
+                              </Badge>
+                            ),
                           )}
-                        >
-                          {problem.difficulty}
-                        </Badge>
-                      </CardAction>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="flex flex-wrap gap-2">
-                        {getTaskTypeLabels(problem.task_types).map(
-                          (taskType) => (
-                            <Badge key={taskType} variant="secondary">
-                              {taskType}
-                            </Badge>
-                          ),
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
+                        </div>
+                      </CardContent>
+                    </Card>
                   </Link>
                 </li>
               )

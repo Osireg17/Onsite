@@ -56,7 +56,10 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        data-testid="problem-pane"
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         {view === 'problem' ? (
           <div
             className={cn(

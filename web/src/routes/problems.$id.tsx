@@ -1,48 +1,19 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useRef, useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useProblem, useSubmitCode } from '@/lib/queries/problems'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import { ErrorState } from '@/components/states/ErrorState'
-import type { UUID, SubmissionResult } from '@/lib/types'
+import type { ProblemDetail, UUID, SubmissionResult } from '@/lib/types'
 
 export const Route = createFileRoute('/problems/$id')({
   component: WorkspacePage,
+
+  staticData: { fullBleed: true },
 })
 
 function WorkspacePage() {
   const { id } = Route.useParams()
   const { data: problem, isPending, isError, refetch } = useProblem(id as UUID)
-
-  const [fileContents, setFileContents] = useState<Record<string, string>>({})
-  const [activeFile, setActiveFile] = useState<string>('')
-  const [sidebarView, setSidebarView] = useState<'problem' | 'explorer'>('problem')
-  const [submissionResult, setSubmissionResult] = useState<SubmissionResult | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-
-  const { mutate: submitCode } = useSubmitCode()
-  // Track which problem id has been initialized so that navigating from
-  // /problems/a → /problems/b reinitializes with the new problem's files.
-  const initializedId = useRef<string | null>(null)
-  // Always holds the current route id so callbacks from in-flight requests
-  // can guard against writing back into the wrong problem's state.
-  const currentId = useRef(id)
-  currentId.current = id
-
-  useEffect(() => {
-    if (!problem || initializedId.current === id) return
-    initializedId.current = id
-    setSubmissionResult(null)
-    setIsSubmitting(false)
-
-    const contents: Record<string, string> = {}
-    for (const file of problem.files) {
-      contents[file.path] = file.content
-    }
-    setFileContents(contents)
-
-    const firstEditable = problem.files.find((f) => f.role === 'starter')
-    if (firstEditable) setActiveFile(firstEditable.path)
-  }, [problem, id])
 
   if (isPending) {
     return (
@@ -58,39 +29,55 @@ function WorkspacePage() {
     return <ErrorState onRetry={() => void refetch()} />
   }
 
+  return <Workspace key={problem.id} problem={problem} />
+}
+
+function Workspace({ problem }: { problem: ProblemDetail }) {
+  const [fileContents, setFileContents] = useState<Record<string, string>>(() =>
+    Object.fromEntries(problem.files.map((file) => [file.path, file.content])),
+  )
+  const [activeFile, setActiveFile] = useState<string>(
+    () => problem.files.find((file) => file.role === 'starter')?.path ?? '',
+  )
+  const [sidebarView, setSidebarView] = useState<'problem' | 'explorer'>(
+    'problem',
+  )
+  const [submissionResult, setSubmissionResult] =
+    useState<SubmissionResult | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const [resultsOpen, setResultsOpen] = useState(false)
+
+  const { mutate: submitCode } = useSubmitCode()
+
   const specContent =
-    problem.files.find((f) => f.role === 'spec')?.content ?? ''
+    problem.files.find((file) => file.role === 'spec')?.content ?? ''
 
   function handleRun() {
     // Collect only starter files — test files are read-only and already on the server
     const files = Object.entries(fileContents)
       .filter(([path]) => {
-        const meta = problem.files.find((f) => f.path === path)
+        const meta = problem.files.find((file) => file.path === path)
         return meta?.role === 'starter'
       })
       .map(([path, content]) => ({ path, content }))
 
     setSubmissionResult(null)
     setIsSubmitting(true)
-    const submittingId = id
+    setResultsOpen(true)
+
     submitCode(
-      { problem_id: id as UUID, files },
+      { problem_id: problem.id, files },
       {
-        onSuccess: (result) => {
-          if (currentId.current === submittingId) setSubmissionResult(result)
-        },
-        onError: () => {
-          if (currentId.current === submittingId) setSubmissionResult(null)
-        },
-        onSettled: () => {
-          if (currentId.current === submittingId) setIsSubmitting(false)
-        },
+        onSuccess: (result) => setSubmissionResult(result),
+        onError: () => setSubmissionResult(null),
+        onSettled: () => setIsSubmitting(false),
       },
     )
   }
 
   return (
-    <div className="flex-1 overflow-hidden">
+    <div className="min-h-0 flex-1 overflow-hidden">
       <WorkspaceLayout
         files={problem.files}
         specContent={specContent}
@@ -99,12 +86,14 @@ function WorkspacePage() {
         sidebarView={sidebarView}
         submissionResult={submissionResult}
         isSubmitting={isSubmitting}
+        resultsOpen={resultsOpen}
         onSidebarViewChange={setSidebarView}
         onFileSelect={setActiveFile}
         onFileChange={(path, value) =>
           setFileContents((prev) => ({ ...prev, [path]: value }))
         }
         onRun={handleRun}
+        onResultsToggle={() => setResultsOpen((v) => !v)}
       />
     </div>
   )

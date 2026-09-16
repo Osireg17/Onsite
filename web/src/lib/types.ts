@@ -1,6 +1,4 @@
-import type { UUID } from 'uuid'
-
-export type { UUID }
+export type UUID = string & { readonly _brand: 'UUID' }
 
 export type ProblemFileRole = 'source' | 'starter' | 'test' | 'spec'
 

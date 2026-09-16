@@ -24,14 +24,18 @@ const VALID_LINE_NUMBERS: readonly string[] = ['on', 'off', 'relative']
 export function sanitise(raw: Record<string, unknown>): EditorSettings {
   return {
     fontSize:
-      typeof raw.fontSize === 'number' && raw.fontSize >= 8 && raw.fontSize <= 32
+      typeof raw.fontSize === 'number' &&
+      raw.fontSize >= 8 &&
+      raw.fontSize <= 32
         ? raw.fontSize
         : DEFAULT_SETTINGS.fontSize,
     tabSize: VALID_TAB_SIZES.includes(raw.tabSize as number)
       ? (raw.tabSize as EditorSettings['tabSize'])
       : DEFAULT_SETTINGS.tabSize,
     wordWrap:
-      typeof raw.wordWrap === 'boolean' ? raw.wordWrap : DEFAULT_SETTINGS.wordWrap,
+      typeof raw.wordWrap === 'boolean'
+        ? raw.wordWrap
+        : DEFAULT_SETTINGS.wordWrap,
     minimap:
       typeof raw.minimap === 'boolean' ? raw.minimap : DEFAULT_SETTINGS.minimap,
     lineNumbers: VALID_LINE_NUMBERS.includes(raw.lineNumbers as string)
@@ -45,7 +49,11 @@ function loadSettings(): EditorSettings {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return DEFAULT_SETTINGS
     const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
       return DEFAULT_SETTINGS
     }
     return sanitise(parsed as Record<string, unknown>)

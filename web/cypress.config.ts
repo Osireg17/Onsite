@@ -16,8 +16,9 @@ export default defineConfig({
       for (const key of ['CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY']) {
         if (!process.env[key]) {
           throw new Error(
-            `${key} is not set. It is read from ${ENV_FILE}; add it there, or ` +
-              `export it before running the e2e suite.`,
+            `${key} is not set. Locally it is read from ${ENV_FILE}; in CI it ` +
+            `comes from the repository secret of the same name, wired up in ` +
+            `.github/workflows/ci.yml.`,
           )
         }
       }

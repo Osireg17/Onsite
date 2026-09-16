@@ -61,3 +61,12 @@ jobs:
           install: false
           start: yarn dev
           wait-on: "http://localhost:5173"
+        env:
+          CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
+          VITE_API_BASE_URL: /api
+
+          CYPRESS_test_user: ${{ secrets.CLERK_TEST_USER }}
+          CYPRESS_test_password: ${{ secrets.CLERK_TEST_PASSWORD }}

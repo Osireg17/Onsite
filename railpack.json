@@ -1,7 +1,0 @@
-{
-  "$schema": "https://schema.railpack.com",
-  "provider": "golang",
-  "packages": {
-    "node": "24"
-  }
-}

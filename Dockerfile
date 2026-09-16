@@ -7,6 +7,11 @@ WORKDIR /app/web
 COPY web/package.json web/yarn.lock web/.yarnrc.yml ./
 RUN corepack enable && yarn install --immutable
 COPY web/ ./
+# Vite bakes these into the JS bundle at build time (import.meta.env), so they
+# have to arrive as build ARGs — Railway injects service variables into a
+# Dockerfile build only for ARGs explicitly declared here, not automatically.
+ARG VITE_CLERK_PUBLISHABLE_KEY
+ARG VITE_API_BASE_URL
 RUN yarn build
 
 FROM golang:1.26-bookworm AS server-build

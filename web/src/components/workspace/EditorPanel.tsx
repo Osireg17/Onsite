@@ -1,10 +1,13 @@
 import Editor, { type OnMount } from '@monaco-editor/react'
-import { useEffect, useRef, useState } from 'react'
-import type { editor } from 'monaco-editor'
+import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import type { ProblemFile } from '@/lib/types'
 import type { EditorSettings } from '@/hooks/useEditorSettings'
 import { SettingsPopover } from './SettingsPopover'
+
+// `monaco-editor` is only a peer of @monaco-editor/react and is not installed,
+// so the instance type is derived from the mount callback we already import.
+type CodeEditor = Parameters<OnMount>[0]
 
 interface EditorPanelProps {
   files: ProblemFile[]
@@ -40,21 +43,10 @@ export function EditorPanel({
   const activeFileMeta = editorFiles.find((f) => f.path === activeFile)
   const isReadOnly = activeFileMeta?.role === 'test'
 
-  const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
-  const handleMount: OnMount = (e) => { editorRef.current = e }
-
-  // ResizeObserver gives Monaco a concrete pixel height so it fills the panel.
-  const monacoContainerRef = useRef<HTMLDivElement>(null)
-  const [monacoHeight, setMonacoHeight] = useState(0)
-  useEffect(() => {
-    const el = monacoContainerRef.current
-    if (!el) return
-    const ro = new ResizeObserver(([entry]) => {
-      setMonacoHeight(entry.contentRect.height)
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
+  const editorRef = useRef<CodeEditor | null>(null)
+  const handleMount: OnMount = (e) => {
+    editorRef.current = e
+  }
 
   // Drive file switching imperatively — value prop is unreliable after mount.
   useEffect(() => {
@@ -66,7 +58,7 @@ export function EditorPanel({
   }, [activeFile]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Tab bar */}
       <div className="relative z-10 flex shrink-0 items-center border-b bg-muted/30">
         {sidebarCollapsed && (
@@ -125,33 +117,37 @@ export function EditorPanel({
         </button>
       </div>
 
-      <div ref={monacoContainerRef} className="min-h-0 flex-1">
-        {monacoHeight > 0 && (
-          <Editor
-            height={monacoHeight}
-            language="python"
-            defaultValue={fileContents[activeFile] ?? ''}
-            onMount={handleMount}
-            onChange={(value) => {
-              if (!isReadOnly) {
-                onFileChange(activeFile, value ?? '')
-              }
-            }}
-            options={{
-              readOnly: isReadOnly,
-              fontSize: settings.fontSize,
-              tabSize: settings.tabSize,
-              minimap: { enabled: settings.minimap },
-              lineNumbers: settings.lineNumbers,
-              wordWrap: settings.wordWrap ? 'on' : 'off',
-              scrollBeyondLastLine: false,
-              insertSpaces: true,
-              renderLineHighlight: 'line',
-              cursorBlinking: 'smooth',
-            }}
-            theme="vs-dark"
-          />
-        )}
+      {/* `relative overflow-hidden` keeps Monaco's absolutely positioned overflow
+          widgets (hover cards, suggest popups) inside the editor box. */}
+      <div
+        data-testid="editor-pane"
+        className="relative min-h-0 flex-1 overflow-hidden"
+      >
+        <Editor
+          height="100%"
+          language="python"
+          defaultValue={fileContents[activeFile] ?? ''}
+          onMount={handleMount}
+          onChange={(value) => {
+            if (!isReadOnly) {
+              onFileChange(activeFile, value ?? '')
+            }
+          }}
+          options={{
+            automaticLayout: true,
+            readOnly: isReadOnly,
+            fontSize: settings.fontSize,
+            tabSize: settings.tabSize,
+            minimap: { enabled: settings.minimap },
+            lineNumbers: settings.lineNumbers,
+            wordWrap: settings.wordWrap ? 'on' : 'off',
+            scrollBeyondLastLine: false,
+            insertSpaces: true,
+            renderLineHighlight: 'line',
+            cursorBlinking: 'smooth',
+          }}
+          theme="vs-dark"
+        />
       </div>
     </div>
   )

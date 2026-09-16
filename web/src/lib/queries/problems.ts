@@ -4,14 +4,12 @@ import type { Difficulty, Domain } from '@/lib/problems'
 import type {
   UUID,
   SubmissionResult,
-  CandidateFile,
   ProblemDetail,
   SubmitCodeRequest,
   ListSubmissionsResponse,
 } from '@/lib/types'
 
 export type {
-  CandidateFile,
   ProblemDetail,
   SubmitCodeRequest,
   ListSubmissionsResponse,
@@ -25,11 +23,7 @@ export interface ProblemListParams {
   page: number
 }
 
-// Mirrors server/internal/problems/repository.go's Problem struct and
-// cmd/api/handlers.go's listProblemsResponse. title is "" for a problem
-// generated before the title column existed and not yet backfilled (see
-// migrations/000005_add_title_to_problems) — callers should fall back to
-// domain in that case.
+
 export interface Problem {
   id: UUID
   domain: string

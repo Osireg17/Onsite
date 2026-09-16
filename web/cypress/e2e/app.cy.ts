@@ -1,4 +1,4 @@
-const TEST_PHONE_NUMBER = '+15555550100'
+import { signInTestUser } from '../support/auth'
 
 describe('Landing page', () => {
   beforeEach(() => {
@@ -82,7 +82,7 @@ describe('Landing page', () => {
 describe('Application states', () => {
   it('shows an informational empty state for problems', () => {
     cy.visit('/')
-    cy.clerkSignIn({ strategy: 'phone_code', identifier: TEST_PHONE_NUMBER })
+    signInTestUser()
     cy.intercept(
       { method: 'GET', pathname: '/api/problems' },
       {
@@ -101,7 +101,7 @@ describe('Application states', () => {
 
   it('filters and pages through the validated problem corpus', () => {
     cy.visit('/')
-    cy.clerkSignIn({ strategy: 'phone_code', identifier: TEST_PHONE_NUMBER })
+    signInTestUser()
 
     cy.intercept({ method: 'GET', pathname: '/api/problems' }, (request) => {
       const page = Number(request.query.offset ?? 0) / 20 + 1

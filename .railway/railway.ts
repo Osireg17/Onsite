@@ -31,7 +31,6 @@ export default defineRailway(() => {
 
   const Web = service("web", {
     source: OnsiteRoot,
-
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     healthcheck: "/health",
     deploy: { restartPolicyType: "ON_FAILURE", restartPolicyMaxRetries: 10 },

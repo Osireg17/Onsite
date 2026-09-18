@@ -1,7 +1,12 @@
-import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels'
+import { usePanelRef } from 'react-resizable-panels'
 import { useState } from 'react'
 import type { ProblemFile, SubmissionResult } from '@/lib/types'
 import { useEditorSettings } from '@/hooks/useEditorSettings'
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from '@/components/ui/resizable'
 import { Sidebar } from './Sidebar'
 import { EditorPanel } from './EditorPanel'
 import { ResultsDrawer } from './ResultsDrawer'
@@ -52,8 +57,8 @@ export function WorkspaceLayout({
   }
 
   return (
-    <Group orientation="horizontal">
-      <Panel
+    <ResizablePanelGroup orientation="horizontal">
+      <ResizablePanel
         panelRef={sidebarPanelRef}
         collapsible
         collapsedSize="0%"
@@ -75,11 +80,11 @@ export function WorkspaceLayout({
           isCollapsed={sidebarCollapsed}
           onToggleCollapse={toggleSidebar}
         />
-      </Panel>
+      </ResizablePanel>
 
-      <Separator className="w-1 shrink-0 cursor-col-resize bg-border transition-colors hover:bg-ring" />
+      <ResizableHandle className="w-1 shrink-0 cursor-col-resize transition-colors hover:bg-ring" />
 
-      <Panel
+      <ResizablePanel
         defaultSize="68%"
         minSize="30%"
         className="flex flex-col"
@@ -107,7 +112,7 @@ export function WorkspaceLayout({
           open={resultsOpen}
           onToggle={onResultsToggle}
         />
-      </Panel>
-    </Group>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
 }

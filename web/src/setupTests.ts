@@ -23,3 +23,20 @@ globalThis.ResizeObserver = ResizeObserverStub
 if (!Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => []
 }
+
+// jsdom doesn't implement PointerEvent. Base UI forwards a switch/checkbox
+// click to its hidden input by constructing one, so without this a click on
+// a Switch throws and the change handler never fires.
+if (typeof window.PointerEvent === 'undefined') {
+  class PointerEventStub extends MouseEvent {
+    readonly pointerId: number
+    readonly pointerType: string
+
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params)
+      this.pointerId = params.pointerId ?? 0
+      this.pointerType = params.pointerType ?? ''
+    }
+  }
+  window.PointerEvent = PointerEventStub as unknown as typeof PointerEvent
+}

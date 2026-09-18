@@ -7,12 +7,17 @@ import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FileExplorer } from './FileExplorer'
+import {
+  SubmissionHistory,
+  type SubmissionHistoryProps,
+} from './SubmissionHistory'
 
-export type SidebarView = 'problem' | 'explorer'
+export type SidebarView = 'problem' | 'explorer' | 'history'
 
 const VIEW_LABELS: Record<SidebarView, string> = {
   problem: 'Problem',
   explorer: 'Files',
+  history: 'History',
 }
 
 interface SidebarProps {
@@ -24,6 +29,8 @@ interface SidebarProps {
   onFileSelect: (path: string) => void
   isCollapsed: boolean
   onToggleCollapse: () => void
+  /** Grouped rather than spread as seven props, which this layer only relays. */
+  history: SubmissionHistoryProps
 }
 
 export function Sidebar({
@@ -34,6 +41,7 @@ export function Sidebar({
   activeFile,
   onFileSelect,
   onToggleCollapse,
+  history,
 }: SidebarProps) {
   return (
     <Tabs
@@ -107,6 +115,13 @@ export function Sidebar({
             onFileSelect={onFileSelect}
           />
         </ScrollArea>
+      </TabsContent>
+
+      <TabsContent
+        value="history"
+        className="min-h-0 flex-1 overflow-hidden text-inherit"
+      >
+        <SubmissionHistory {...history} />
       </TabsContent>
     </Tabs>
   )

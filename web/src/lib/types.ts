@@ -60,7 +60,13 @@ export interface SubmitCodeRequest {
   files: CandidateFile[]
 }
 
+// Mirrors server/cmd/api/handlers/submission_history_handler.go
+// listSubmissionHistoryResponse. limit is what the page count is derived from —
+// the server owns the page size (it clamps limit to 1..100), so the client
+// must read it back rather than assume its own requested value was honoured.
 export interface ListSubmissionsResponse {
   data: HistoryItem[]
   total: number
+  limit: number
+  offset: number
 }

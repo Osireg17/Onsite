@@ -8,13 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FileExplorer } from './FileExplorer'
 
-/**
- * Which pane the sidebar is showing.
- *
- * Exported as the single definition — WorkspaceLayout and the workspace route
- * import it rather than redeclaring the union, so adding a pane is one edit
- * and a type error everywhere it isn't yet handled.
- */
+
 export type SidebarView = 'problem' | 'explorer'
 
 const VIEW_LABELS: Record<SidebarView, string> = {

@@ -39,28 +39,51 @@ function PaginationItem({ ...props }: React.ComponentProps<'li'>) {
 
 type PaginationLinkProps = {
   isActive?: boolean
+  /** Only meaningful in the button form, i.e. when `href` is omitted. */
+  disabled?: boolean
 } & Pick<React.ComponentProps<typeof Button>, 'size'> &
   React.ComponentProps<'a'>
 
+/**
+ * Renders an anchor when given an `href`, and a real `<button>` when not.
+ *
+ * The registry ships this as an anchor only, which suits page-per-URL
+ * pagination. Lists that page through a handler instead have no href to
+ * give, and an anchor without one is neither focusable nor disableable — so
+ * the button form exists for those, keeping the control keyboard reachable
+ * and letting the first/last page genuinely disable.
+ */
 function PaginationLink({
   className,
   isActive,
   size = 'icon',
+  href,
+  disabled,
   ...props
 }: PaginationLinkProps) {
+  const shared = {
+    'aria-current': isActive ? ('page' as const) : undefined,
+    'data-slot': 'pagination-link',
+    'data-active': isActive,
+  }
+
   return (
     <Button
       variant={isActive ? 'outline' : 'ghost'}
       size={size}
       className={cn(className)}
-      nativeButton={false}
+      nativeButton={href === undefined}
       render={
-        <a
-          aria-current={isActive ? 'page' : undefined}
-          data-slot="pagination-link"
-          data-active={isActive}
-          {...props}
-        />
+        href === undefined ? (
+          <button
+            type="button"
+            disabled={disabled}
+            {...shared}
+            {...(props as React.ComponentProps<'button'>)}
+          />
+        ) : (
+          <a href={href} {...shared} {...props} />
+        )
       }
     />
   )

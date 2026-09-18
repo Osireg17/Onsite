@@ -84,12 +84,19 @@ describe('ProblemBrowse', () => {
     expect(props.onDomainChange).toHaveBeenCalledWith('healthcare')
   })
 
+  // Pagination's controls carry an explicit aria-label, which wins over the
+  // visible "Previous"/"Next" text — that text is hidden below the sm
+  // breakpoint, so the label is what a screen reader gets on any viewport.
+  const previous = () =>
+    screen.getByRole('button', { name: 'Go to previous page' })
+  const next = () => screen.getByRole('button', { name: 'Go to next page' })
+
   it('disables Previous on the first page and emits next page on Next click', async () => {
     const props = defaultProps()
     await renderWithRouter(<ProblemBrowse {...props} />)
 
-    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(previous()).toBeDisabled()
+    fireEvent.click(next())
     expect(props.onPageChange).toHaveBeenCalledWith(2)
   })
 
@@ -97,9 +104,20 @@ describe('ProblemBrowse', () => {
     const props = defaultProps()
     await renderWithRouter(<ProblemBrowse {...props} search={{ page: 2 }} />)
 
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(next()).toBeDisabled()
+    fireEvent.click(previous())
     expect(props.onPageChange).toHaveBeenCalledWith(1)
+  })
+
+  it('disables both controls while results are refreshing', async () => {
+    const props = defaultProps()
+    await renderWithRouter(
+      <ProblemBrowse {...props} search={{ page: 1 }} isUpdating />,
+    )
+
+    // Paging mid-refresh would race the in-flight request.
+    expect(previous()).toBeDisabled()
+    expect(next()).toBeDisabled()
   })
 
   it('shows empty corpus state when there are no problems and no filters', async () => {

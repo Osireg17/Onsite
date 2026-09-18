@@ -9,6 +9,15 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationNext,
+  PaginationPrevious,
+} from '@/components/ui/pagination'
 import { EmptyState } from '@/components/states/EmptyState'
 import { ErrorState } from '@/components/states/ErrorState'
 import type { ListProblemsResponse } from '@/lib/queries/problems'
@@ -132,23 +141,23 @@ export function ProblemBrowse({
           >
             Domain
           </label>
-          <select
+          <NativeSelect
             id="problem-domain"
+            className="w-full"
             value={search.domain ?? ''}
             onChange={(event) =>
               onDomainChange(
                 (event.target.value || undefined) as Domain | undefined,
               )
             }
-            className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <option value="">All domains</option>
+            <NativeSelectOption value="">All domains</NativeSelectOption>
             {DOMAINS.map(({ value, label }) => (
-              <option key={value} value={value}>
+              <NativeSelectOption key={value} value={value}>
                 {label}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </section>
 
@@ -166,18 +175,22 @@ export function ProblemBrowse({
         </div>
 
         {hasRefreshError ? (
-          <div
-            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-            role="alert"
-          >
-            <span>
+          <Alert variant="destructive" className="mb-4 items-center">
+            <AlertDescription>
               We couldn’t refresh these results. The previous results are still
               shown.
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-              Try again
-            </Button>
-          </div>
+            </AlertDescription>
+            <AlertAction>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onRetry}
+              >
+                Try again
+              </Button>
+            </AlertAction>
+          </Alert>
         ) : null}
 
         {data.data.length === 0 ? (
@@ -253,30 +266,25 @@ export function ProblemBrowse({
         )}
 
         {data.total > 0 ? (
-          <nav
-            aria-label="Problem pages"
-            className="mt-8 flex items-center justify-between gap-4 border-t pt-6"
-          >
-            <Button
-              type="button"
-              variant="outline"
-              disabled={currentPage <= 1 || isUpdating}
-              onClick={() => onPageChange(currentPage - 1)}
-            >
-              Previous
-            </Button>
-            <span className="text-sm text-muted-foreground">
-              Page {currentPage} of {totalPages}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={currentPage >= totalPages || isUpdating}
-              onClick={() => onPageChange(currentPage + 1)}
-            >
-              Next
-            </Button>
-          </nav>
+          <Pagination aria-label="Problem pages" className="mt-8 border-t pt-6">
+            <PaginationContent className="w-full justify-between gap-4">
+              <PaginationItem>
+                <PaginationPrevious
+                  disabled={currentPage <= 1 || isUpdating}
+                  onClick={() => onPageChange(currentPage - 1)}
+                />
+              </PaginationItem>
+              <PaginationItem className="text-sm text-muted-foreground">
+                Page {currentPage} of {totalPages}
+              </PaginationItem>
+              <PaginationItem>
+                <PaginationNext
+                  disabled={currentPage >= totalPages || isUpdating}
+                  onClick={() => onPageChange(currentPage + 1)}
+                />
+              </PaginationItem>
+            </PaginationContent>
+          </Pagination>
         ) : null}
       </section>
     </div>

@@ -93,6 +93,46 @@ yarn install
 yarn dev
 ```
 
+## API contract
+
+The Go handlers are the source of truth for the API. [huma](https://huma.rocks)
+derives the OpenAPI spec (`openapi.yaml`) from each handler's input and output
+structs, and the frontend's types and client are generated from that spec, so a
+backend change the frontend doesn't match is a compile error, not a runtime
+surprise.
+
+```
+Go handler structs  ->  openapi.yaml  ->  web/src/lib/api-schema.gen.ts
+   (you edit)            (generated)          (generated)
+```
+
+After changing any handler's input/output types (or adding an endpoint):
+
+```sh
+make generate   # regenerate openapi.yaml and the TS types
+```
+
+Both generated files are committed. `make hooks` (once per clone) installs a
+pre-push hook that fails if they're stale, and CI runs the same check
+(`scripts/check-generated.sh`).
+
+Adding an endpoint:
+
+1. Write the handler in `server/cmd/api/handlers/` with typed input/output structs.
+2. Register it in `Register` (`api.go`) through `secure(...)`. Auth is opt-in per
+   operation; `TestEveryOperationDeclaresSecurity` fails if you forget.
+3. Wire its data-access closure into `Deps` and `cmd/api/main.go`.
+4. Give slice fields `nullable:"false"` and uuid fields `format:"uuid"` so the
+   generated TS types are `T[]` and `UUID`.
+5. `make generate`, then call it from the frontend through `useApiClient()`
+   (`web/src/lib/api.ts`); paths, params and responses are type-checked.
+
+Errors are RFC 9457 `application/problem+json`; the frontend's `unwrap()` turns
+them into an `ApiError`. Request validation failures are `422`.
+
+To browse the docs locally, set `ENABLE_API_DOCS=true` and open `/docs` on the
+API (`/api/docs` through the Vite proxy). They're off in production.
+
 ## Testing
 
 **Go (`/server`):**

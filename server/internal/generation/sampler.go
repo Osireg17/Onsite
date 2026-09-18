@@ -32,6 +32,10 @@ var domains = []Domain{
 	DomainDevToolsSaaS,
 }
 
+func Domains() []Domain {
+	return append([]Domain(nil), domains...)
+}
+
 // TaskTypes is a combination of task types a generated problem exercises.
 // Values mirror the problems.task_types CHECK constraint in
 // migrations/000001_create_problems_table.up.sql — keep both in sync by hand.
@@ -74,6 +78,10 @@ var difficulties = []Difficulty{
 	DifficultyEasy,
 	DifficultyMedium,
 	DifficultyHard,
+}
+
+func Difficulties() []Difficulty {
+	return append([]Difficulty(nil), difficulties...)
 }
 
 // SeedParams is one sampled generation seed: a domain, task-type

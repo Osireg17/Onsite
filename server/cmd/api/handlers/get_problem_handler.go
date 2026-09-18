@@ -2,11 +2,9 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net/http"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"github.com/osiobomighie/onsite/server/internal/problems"
@@ -19,42 +17,40 @@ import (
 type problemFetcher func(ctx context.Context, id uuid.UUID, language string) (*GetProblemResponse, error)
 
 type GetProblemResponse struct {
-	ID         uuid.UUID              `json:"id"`
+	ID         uuid.UUID              `json:"id" format:"uuid"`
 	Domain     string                 `json:"domain"`
 	Difficulty string                 `json:"difficulty"`
 	TaskTypes  string                 `json:"task_types"`
 	Title      string                 `json:"title"`
 	Language   string                 `json:"language"`
-	Files      []problems.ProblemFile `json:"files"`
+	Files      []problems.ProblemFile `json:"files" nullable:"false"`
 }
 
-func GetProblemHandler(fetcher problemFetcher) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := uuid.Parse(chi.URLParam(r, "id"))
-		if err != nil {
-			http.Error(w, "invalid problem id: must be a UUID", http.StatusBadRequest)
-			return
-		}
+type GetProblemInput struct {
+	ID       uuid.UUID `path:"id" format:"uuid" doc:"Problem ID."`
+	Language string    `query:"language" default:"python" doc:"Language variant to return."`
+}
 
-		lang := r.URL.Query().Get("language")
+type GetProblemOutput struct {
+	Body GetProblemResponse
+}
+
+func GetProblemHandler(fetcher problemFetcher) func(context.Context, *GetProblemInput) (*GetProblemOutput, error) {
+	return func(ctx context.Context, in *GetProblemInput) (*GetProblemOutput, error) {
+		lang := in.Language
 		if lang == "" {
 			lang = "python"
 		}
 
-		resp, err := fetcher(r.Context(), id, lang)
+		resp, err := fetcher(ctx, in.ID, lang)
 		if err != nil {
 			if errors.Is(err, problems.ErrNotFound) {
-				http.Error(w, "problem not found", http.StatusNotFound)
-				return
+				return nil, huma.Error404NotFound("problem not found")
 			}
 			zap.L().Error("get problem failed", zap.Error(err))
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
+			return nil, huma.Error500InternalServerError("internal server error")
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			zap.L().Error("encoding get problem response", zap.Error(err))
-		}
+		return &GetProblemOutput{Body: *resp}, nil
 	}
 }

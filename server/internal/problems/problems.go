@@ -30,7 +30,7 @@ const (
 type ProblemFile struct {
 	Path    string   `json:"path"`
 	Content string   `json:"content"`
-	Role    FileRole `json:"role"`
+	Role    FileRole `json:"role" enum:"source,spec,starter,test"`
 }
 
 // ValidPath reports whether p is safe to use as a relative file path — under

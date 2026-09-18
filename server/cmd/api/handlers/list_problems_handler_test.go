@@ -5,109 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 )
-
-// --- parseListParams unit tests ---
-
-func TestParseListParams_Defaults(t *testing.T) {
-	r := httptest.NewRequest("GET", "/problems", nil)
-	params, err := parseListParams(r)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if params.Limit != 20 {
-		t.Errorf("expected limit=20, got %d", params.Limit)
-	}
-	if params.Offset != 0 {
-		t.Errorf("expected offset=0, got %d", params.Offset)
-	}
-	if params.Difficulty != nil {
-		t.Errorf("expected nil difficulty, got %q", *params.Difficulty)
-	}
-	if params.Domain != nil {
-		t.Errorf("expected nil domain, got %q", *params.Domain)
-	}
-}
-
-func TestParseListParams_ValidFilters(t *testing.T) {
-	r := httptest.NewRequest("GET", "/problems?difficulty=easy&domain=fintech", nil)
-	params, err := parseListParams(r)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if params.Difficulty == nil || *params.Difficulty != "easy" {
-		t.Errorf("expected difficulty=easy, got %v", params.Difficulty)
-	}
-	if params.Domain == nil || *params.Domain != "fintech" {
-		t.Errorf("expected domain=fintech, got %v", params.Domain)
-	}
-}
-
-func TestParseListParams_ValidPagination(t *testing.T) {
-	r := httptest.NewRequest("GET", "/problems?limit=50&offset=100", nil)
-	params, err := parseListParams(r)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if params.Limit != 50 {
-		t.Errorf("expected limit=50, got %d", params.Limit)
-	}
-	if params.Offset != 100 {
-		t.Errorf("expected offset=100, got %d", params.Offset)
-	}
-}
-
-func TestParseListParams_InvalidDifficulty(t *testing.T) {
-	r := httptest.NewRequest("GET", "/problems?difficulty=extreme", nil)
-	_, err := parseListParams(r)
-	if err == nil {
-		t.Fatal("expected an error for invalid difficulty, got nil")
-	}
-}
-
-func TestParseListParams_InvalidDomain(t *testing.T) {
-	r := httptest.NewRequest("GET", "/problems?domain=neverland", nil)
-	_, err := parseListParams(r)
-	if err == nil {
-		t.Fatal("expected an error for invalid domain, got nil")
-	}
-}
-
-func TestParseListParams_LimitOutOfRange(t *testing.T) {
-	for _, l := range []string{"0", "101", "-1", "abc"} {
-		r := httptest.NewRequest("GET", "/problems?limit="+l, nil)
-		_, err := parseListParams(r)
-		if err == nil {
-			t.Errorf("expected an error for limit=%q, got nil", l)
-		}
-	}
-}
-
-func TestParseListParams_LimitBoundaryValid(t *testing.T) {
-	for _, l := range []string{"1", "100"} {
-		r := httptest.NewRequest("GET", "/problems?limit="+l, nil)
-		_, err := parseListParams(r)
-		if err != nil {
-			t.Errorf("unexpected error for limit=%q: %v", l, err)
-		}
-	}
-}
-
-func TestParseListParams_NegativeOffset(t *testing.T) {
-	r := httptest.NewRequest("GET", "/problems?offset=-1", nil)
-	_, err := parseListParams(r)
-	if err == nil {
-		t.Fatal("expected an error for offset=-1, got nil")
-	}
-}
-
-// --- ListProblemsHandler HTTP contract tests ---
 
 func stubLister(probs []problems.Problem, total int, err error) problemLister {
 	return func(_ context.Context, _ problems.ListParams) ([]problems.Problem, int, error) {
@@ -115,16 +20,125 @@ func stubLister(probs []problems.Problem, total int, err error) problemLister {
 	}
 }
 
-func TestListProblemsHandler_200WithData(t *testing.T) {
-	now := time.Now()
-	stub := []problems.Problem{
-		{ID: uuid.New(), Domain: "fintech", TaskTypes: "bug-fix", Difficulty: "easy", CreatedAt: now},
+func capturingLister(got *problems.ListParams) problemLister {
+	return func(_ context.Context, params problems.ListParams) ([]problems.Problem, int, error) {
+		*got = params
+		return []problems.Problem{}, 0, nil
 	}
-	handler := ListProblemsHandler(stubLister(stub, 1, nil))
+}
 
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/problems", nil)
-	handler.ServeHTTP(w, r)
+func TestListProblemsHandler_Defaults(t *testing.T) {
+	var got problems.ListParams
+	api := newTestAPI(t, Deps{ListProblems: capturingLister(&got)})
+
+	w := api.Get("/problems")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got.Limit != 20 {
+		t.Errorf("expected limit=20, got %d", got.Limit)
+	}
+	if got.Offset != 0 {
+		t.Errorf("expected offset=0, got %d", got.Offset)
+	}
+	if got.Difficulty != nil {
+		t.Errorf("expected nil difficulty, got %q", *got.Difficulty)
+	}
+	if got.Domain != nil {
+		t.Errorf("expected nil domain, got %q", *got.Domain)
+	}
+}
+
+func TestListProblemsHandler_ValidFilters(t *testing.T) {
+	var got problems.ListParams
+	api := newTestAPI(t, Deps{ListProblems: capturingLister(&got)})
+
+	w := api.Get("/problems?difficulty=easy&domain=fintech")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got.Difficulty == nil || *got.Difficulty != "easy" {
+		t.Errorf("expected difficulty=easy, got %v", got.Difficulty)
+	}
+	if got.Domain == nil || *got.Domain != "fintech" {
+		t.Errorf("expected domain=fintech, got %v", got.Domain)
+	}
+}
+
+func TestListProblemsHandler_AcceptsEveryGeneratedEnumValue(t *testing.T) {
+	api := newTestAPI(t, Deps{ListProblems: stubLister(nil, 0, nil)})
+
+	for _, d := range generation.Difficulties() {
+		if w := api.Get("/problems?difficulty=" + string(d)); w.Code != http.StatusOK {
+			t.Errorf("difficulty=%s: expected 200, got %d", d, w.Code)
+		}
+	}
+	for _, d := range generation.Domains() {
+		if w := api.Get("/problems?domain=" + string(d)); w.Code != http.StatusOK {
+			t.Errorf("domain=%s: expected 200, got %d", d, w.Code)
+		}
+	}
+}
+
+func TestListProblemsHandler_ValidPagination(t *testing.T) {
+	var got problems.ListParams
+	api := newTestAPI(t, Deps{ListProblems: capturingLister(&got)})
+
+	w := api.Get("/problems?limit=50&offset=100")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got.Limit != 50 {
+		t.Errorf("expected limit=50, got %d", got.Limit)
+	}
+	if got.Offset != 100 {
+		t.Errorf("expected offset=100, got %d", got.Offset)
+	}
+}
+
+func TestListProblemsHandler_422OnInvalidParams(t *testing.T) {
+	for _, query := range []string{
+		"?difficulty=extreme",
+		"?domain=neverland",
+		"?limit=0",
+		"?limit=101",
+		"?limit=-1",
+		"?limit=abc",
+		"?offset=-1",
+		"?offset=abc",
+	} {
+		t.Run(query, func(t *testing.T) {
+			api := newTestAPI(t, Deps{ListProblems: stubLister(nil, 0, nil)})
+
+			w := api.Get("/problems" + query)
+
+			if w.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("expected 422, got %d: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestListProblemsHandler_LimitBoundaryValid(t *testing.T) {
+	for _, l := range []string{"1", "100"} {
+		api := newTestAPI(t, Deps{ListProblems: stubLister(nil, 0, nil)})
+
+		if w := api.Get("/problems?limit=" + l); w.Code != http.StatusOK {
+			t.Errorf("limit=%s: expected 200, got %d", l, w.Code)
+		}
+	}
+}
+
+func TestListProblemsHandler_200WithData(t *testing.T) {
+	stub := []problems.Problem{
+		{ID: uuid.New(), Domain: "fintech", TaskTypes: "bug-fix", Difficulty: "easy", CreatedAt: time.Now()},
+	}
+	api := newTestAPI(t, Deps{ListProblems: stubLister(stub, 1, nil)})
+
+	w := api.Get("/problems")
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
@@ -133,8 +147,8 @@ func TestListProblemsHandler_200WithData(t *testing.T) {
 		t.Errorf("expected Content-Type application/json, got %q", ct)
 	}
 
-	var resp listProblemsResponse
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+	var resp ListProblemsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decoding response: %v", err)
 	}
 	if resp.Total != 1 {
@@ -151,47 +165,39 @@ func TestListProblemsHandler_200WithData(t *testing.T) {
 	}
 }
 
-func TestListProblemsHandler_200EmptyData(t *testing.T) {
-	handler := ListProblemsHandler(stubLister([]problems.Problem{}, 0, nil))
+func TestListProblemsHandler_200EmptyDataIsArrayNotNull(t *testing.T) {
+	for name, lister := range map[string]problemLister{
+		"empty slice": stubLister([]problems.Problem{}, 0, nil),
+		"nil slice":   stubLister(nil, 0, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newTestAPI(t, Deps{ListProblems: lister})
 
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/problems", nil)
-	handler.ServeHTTP(w, r)
+			w := api.Get("/problems")
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", w.Code)
-	}
-
-	// data must be [] not null in JSON.
-	var raw map[string]json.RawMessage
-	if err := json.NewDecoder(w.Body).Decode(&raw); err != nil {
-		t.Fatalf("decoding response: %v", err)
-	}
-	if string(raw["data"]) != "[]" {
-		t.Errorf("expected data=[], got %s", raw["data"])
-	}
-}
-
-func TestListProblemsHandler_400OnBadParam(t *testing.T) {
-	handler := ListProblemsHandler(stubLister(nil, 0, nil))
-
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/problems?difficulty=extreme", nil)
-	handler.ServeHTTP(w, r)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", w.Code)
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+				t.Fatalf("decoding response: %v", err)
+			}
+			if string(raw["data"]) != "[]" {
+				t.Errorf("expected data=[], got %s", raw["data"])
+			}
+		})
 	}
 }
 
 func TestListProblemsHandler_500OnRepositoryError(t *testing.T) {
-	handler := ListProblemsHandler(stubLister(nil, 0, errors.New("db down")))
+	api := newTestAPI(t, Deps{ListProblems: stubLister(nil, 0, errors.New("db down"))})
 
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/problems", nil)
-	handler.ServeHTTP(w, r)
+	w := api.Get("/problems")
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "db down") {
+		t.Error("internal error details must not leak to the client")
 	}
 }

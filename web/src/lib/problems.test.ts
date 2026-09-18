@@ -1,9 +1,25 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
+  DIFFICULTIES,
+  DOMAINS,
+  type Difficulty,
+  type Domain,
   getDomainLabel,
   getTaskTypeLabels,
   normalizeProblemsSearch,
 } from './problems'
+
+describe('API enum coverage', () => {
+  it('lists every difficulty the API accepts', () => {
+    expectTypeOf<Difficulty>().toEqualTypeOf<(typeof DIFFICULTIES)[number]>()
+    expect(new Set(DIFFICULTIES).size).toBe(DIFFICULTIES.length)
+  })
+
+  it('lists every domain the API accepts', () => {
+    expectTypeOf<Domain>().toEqualTypeOf<(typeof DOMAINS)[number]['value']>()
+    expect(new Set(DOMAINS.map((d) => d.value)).size).toBe(DOMAINS.length)
+  })
+})
 
 describe('normalizeProblemsSearch', () => {
   it('keeps supported filters and positive pages', () => {

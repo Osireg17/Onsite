@@ -97,7 +97,7 @@ type Submission struct {
 // per-problem submission history endpoint. Grading internals and submitted
 // file contents are intentionally excluded from this view.
 type HistoryItem struct {
-	ID        uuid.UUID `json:"id"`
+	ID        uuid.UUID `json:"id" format:"uuid"`
 	Passed    bool      `json:"passed"`
 	Language  string    `json:"language"`
 	CreatedAt time.Time `json:"created_at"`

@@ -56,7 +56,10 @@ export function ResultsPanel({ result, isSubmitting }: ResultsPanelProps) {
 
       {/* Per-test rows. `multiple` so a candidate can compare two tracebacks
           side by side rather than losing the first when opening the second. */}
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportProps={{ 'data-testid': 'results-list' }}
+      >
         <Accordion multiple className="divide-y">
           {result.cases.map((c) => (
             <TestRow key={c.test_id} testCase={c} />

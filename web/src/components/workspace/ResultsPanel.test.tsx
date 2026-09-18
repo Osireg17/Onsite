@@ -122,6 +122,25 @@ describe('ResultsPanel', () => {
     )
   })
 
+  it('exposes the scrolling viewport, not the wrapper, as the results list', () => {
+    const result = makeResult({
+      passed: false,
+      cases: [
+        { test_id: 't1', path: 'test.py', name: 'test_one', passed: false },
+      ],
+    })
+    render(<ResultsPanel result={result} isSubmitting={false} />)
+
+    // The workspace e2e spec asserts scrollHeight > clientHeight on this
+    // element to prove the list scrolls inside the capped drawer. ScrollArea's
+    // Root only positions, so the testid has to sit on the viewport or the
+    // assertion silently compares a non-scrolling box against itself.
+    expect(screen.getByTestId('results-list')).toHaveAttribute(
+      'data-slot',
+      'scroll-area-viewport',
+    )
+  })
+
   it('keeps two tracebacks open at once', () => {
     const result = makeResult({
       passed: false,

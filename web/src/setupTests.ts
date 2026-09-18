@@ -6,6 +6,28 @@ configure({ reactStrictMode: false })
 
 afterEach(cleanup)
 
+// Node 24 exposes a partial localStorage global when no storage file is set.
+// Replace it with a standards-shaped in-memory implementation for jsdom tests.
+const localStorageData = new Map<string, string>()
+const localStorageStub: Storage = {
+  clear: () => localStorageData.clear(),
+  getItem: (key) => localStorageData.get(key) ?? null,
+  key: (index) => Array.from(localStorageData.keys())[index] ?? null,
+  get length() {
+    return localStorageData.size
+  },
+  removeItem: (key) => localStorageData.delete(key),
+  setItem: (key, value) => localStorageData.set(key, String(value)),
+}
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: localStorageStub,
+})
+Object.defineProperty(window, 'localStorage', {
+  configurable: true,
+  value: localStorageStub,
+})
+
 // jsdom doesn't implement scrollTo — stub it out for tests
 window.scrollTo = vi.fn()
 

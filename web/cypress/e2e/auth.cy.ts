@@ -34,3 +34,21 @@ describe('Clerk auth on /problems', () => {
     },
   )
 })
+
+describe('Clerk auth on /profile', () => {
+  it('redirects unauthenticated visitors to /sign-in', () => {
+    cy.visit('/profile')
+    cy.url().should('include', '/sign-in')
+  })
+
+  it('lets a signed-in user load their profile and navigate from the avatar', () => {
+    cy.visit('/')
+    signInTestUser()
+
+    cy.get('.cl-userButtonTrigger').click()
+    cy.contains('button', /manage account/i).click()
+
+    cy.url().should('include', '/profile')
+    cy.contains('h1', 'Your profile').should('be.visible')
+  })
+})

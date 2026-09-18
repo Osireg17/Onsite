@@ -8,7 +8,7 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { ClerkProvider } from '@clerk/clerk-react'
+import { ClerkProvider } from '@clerk/react'
 import { describe, expect, it } from 'vitest'
 import { ErrorState } from '@/components/states/ErrorState'
 import { routeTree } from '@/routeTree.gen'

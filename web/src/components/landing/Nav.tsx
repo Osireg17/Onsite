@@ -1,6 +1,6 @@
 import { Braces, Moon } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
-import { SignedIn, SignedOut, UserButton } from '@clerk/clerk-react'
+import { Show, UserButton } from '@clerk/react'
 import { Button } from '@/components/ui/button'
 
 export function Nav() {
@@ -11,7 +11,7 @@ export function Nav() {
           <Braces className="size-5 text-primary" />
           <span className="font-semibold">Onsite</span>
         </Link>
-        <SignedOut>
+        <Show when="signed-out">
           <nav className="hidden items-center gap-6 sm:flex">
             <a
               href="/#how-it-works"
@@ -20,7 +20,7 @@ export function Nav() {
               How it works
             </a>
           </nav>
-        </SignedOut>
+        </Show>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -28,7 +28,7 @@ export function Nav() {
           >
             <Moon className="size-4" />
           </button>
-          <SignedOut>
+          <Show when="signed-out">
             <Link
               to="/sign-in/$"
               params={{ _splat: '' }}
@@ -39,16 +39,19 @@ export function Nav() {
             <Link to="/sign-up/$" params={{ _splat: '' }}>
               <Button size="sm">Start practicing</Button>
             </Link>
-          </SignedOut>
-          <SignedIn>
+          </Show>
+          <Show when="signed-in">
             <Link
               to="/problems"
               className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:block"
             >
               Problems
             </Link>
-            <UserButton />
-          </SignedIn>
+            <UserButton
+              userProfileMode="navigation"
+              userProfileUrl="/profile"
+            />
+          </Show>
         </div>
       </div>
     </header>

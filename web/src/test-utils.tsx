@@ -5,12 +5,12 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { render, type RenderOptions } from '@testing-library/react'
-import { ClerkProvider } from '@clerk/clerk-react'
+import { ClerkProvider } from '@clerk/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // A syntactically valid but non-functional test-mode key — no network calls
 // to Clerk happen in unit tests, this only satisfies ClerkProvider's prop
-// validation. Mock '@clerk/clerk-react' per-test to control auth state.
+// validation. Mock '@clerk/react' per-test to control auth state.
 const TEST_CLERK_PUBLISHABLE_KEY = 'pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk'
 
 export async function renderWithRouter(

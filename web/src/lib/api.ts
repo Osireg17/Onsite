@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth } from '@clerk/react'
+import { ClerkOfflineError } from '@clerk/react/errors'
 
 export class ApiError extends Error {
   readonly status: number
@@ -21,7 +22,21 @@ export function useApiClient() {
 
   return useCallback(
     async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-      const token = await getToken()
+      let token: string | null
+
+      try {
+        token = await getToken()
+      } catch (error) {
+        if (ClerkOfflineError.is(error)) {
+          throw new ApiError(
+            0,
+            'Unable to authenticate while offline. Check your connection and try again.',
+          )
+        }
+
+        throw error
+      }
+
       const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}${path}`, {
         ...init,
         headers: {

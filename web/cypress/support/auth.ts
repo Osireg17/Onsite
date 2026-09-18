@@ -8,7 +8,7 @@ import { setupClerkTestingToken } from '@clerk/testing/cypress'
  * "Multi-factor is not supported" — and this instance requires MFA. With MFA
  * on, cy.clerkSignIn stops at `needs_second_factor` WITHOUT throwing and never
  * sets a session, so the failure lands far from its cause: the app renders
- * <SignedOut/>, RedirectToSignIn navigates to the hosted Account Portal, and
+ * <Show when="signed-out">, RedirectToSignIn navigates to the hosted Account Portal, and
  * the failing assertion is an API request that never happened on a protected
  * route.
  *

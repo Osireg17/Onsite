@@ -4,9 +4,17 @@ const hasBackend = Cypress.expose('hasBackend') as boolean
 
 const itWithBackend = hasBackend ? it : it.skip
 
+function visitSignedOut(path: string) {
+  // Clerk's cross-origin client cookie can survive between spec files, so a
+  // signed-out assertion must establish its own authentication state.
+  cy.visit('/')
+  cy.clerkSignOut()
+  cy.visit(path)
+}
+
 describe('Clerk auth on /problems', () => {
   it('redirects unauthenticated visitors to /sign-in', () => {
-    cy.visit('/problems')
+    visitSignedOut('/problems')
     cy.url().should('include', '/sign-in')
   })
 
@@ -37,7 +45,7 @@ describe('Clerk auth on /problems', () => {
 
 describe('Clerk auth on /profile', () => {
   it('redirects unauthenticated visitors to /sign-in', () => {
-    cy.visit('/profile')
+    visitSignedOut('/profile')
     cy.url().should('include', '/sign-in')
   })
 

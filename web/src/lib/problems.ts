@@ -1,6 +1,17 @@
-export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const
+import type { paths } from './api-schema.gen'
 
-export type Difficulty = (typeof DIFFICULTIES)[number]
+type ListProblemsQuery = NonNullable<
+  paths['/problems']['get']['parameters']['query']
+>
+
+export type Difficulty = NonNullable<ListProblemsQuery['difficulty']>
+export type Domain = NonNullable<ListProblemsQuery['domain']>
+
+export const DIFFICULTIES = [
+  'easy',
+  'medium',
+  'hard',
+] as const satisfies readonly Difficulty[]
 
 export const DOMAINS = [
   { value: 'fintech', label: 'Fintech' },
@@ -13,9 +24,7 @@ export const DOMAINS = [
   { value: 'hr-recruiting', label: 'HR & recruiting' },
   { value: 'real-estate', label: 'Real estate' },
   { value: 'devtools-saas', label: 'DevTools SaaS' },
-] as const
-
-export type Domain = (typeof DOMAINS)[number]['value']
+] as const satisfies ReadonlyArray<{ value: Domain; label: string }>
 
 export interface ProblemsSearch {
   difficulty?: Difficulty

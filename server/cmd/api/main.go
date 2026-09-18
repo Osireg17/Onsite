@@ -16,7 +16,6 @@ import (
 	"github.com/osiobomighie/onsite/server/cmd/api/handlers"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
-	authMiddleware "github.com/osiobomighie/onsite/server/internal/middleware"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/storage"
@@ -81,12 +80,12 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	r.Group(func(r chi.Router) {
-		r.Use(authMiddleware.RequireAuth)
-		r.Get("/problems", handlers.ListProblemsHandler(func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error) {
+	api := handlers.NewAPI(r, os.Getenv("ENABLE_API_DOCS") == "true")
+	handlers.Register(api, handlers.Deps{
+		ListProblems: func(ctx context.Context, params problems.ListParams) ([]problems.Problem, int, error) {
 			return problems.ListProblems(ctx, pool, params)
-		}))
-		r.Get("/problems/{id}", handlers.GetProblemHandler(func(ctx context.Context, id uuid.UUID, language string) (*handlers.GetProblemResponse, error) {
+		},
+		GetProblem: func(ctx context.Context, id uuid.UUID, language string) (*handlers.GetProblemResponse, error) {
 			variant, err := problems.GetProblemVariant(ctx, pool, id, language)
 			if err != nil {
 				return nil, err
@@ -113,13 +112,13 @@ func main() {
 				Language:   variant.Language,
 				Files:      files,
 			}, nil
-		}))
-		r.Get("/problems/{id}/submissions", handlers.ListSubmissionHistoryHandler(func(ctx context.Context, userID string, problemID uuid.UUID, limit, offset int) ([]submissions.HistoryItem, int, error) {
+		},
+		ListSubmissionHistory: func(ctx context.Context, userID string, problemID uuid.UUID, limit, offset int) ([]submissions.HistoryItem, int, error) {
 			return submissions.ListHistory(ctx, pool, userID, problemID, limit, offset)
-		}))
-		r.Post("/submissions", handlers.CreateSubmissionHandler(func(ctx context.Context, userID string, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
+		},
+		CreateSubmission: func(ctx context.Context, userID string, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
 			return submissions.Submit(ctx, pool, storageClient, judge0Client, userID, problemID, files)
-		}))
+		},
 	})
 
 	port := os.Getenv("PORT")

@@ -94,7 +94,7 @@ func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Clien
 // migrations/000005_add_title_to_problems) is the only time it's empty, and
 // every caller already treats an empty string as "no title yet".
 type Problem struct {
-	ID         uuid.UUID `json:"id"`
+	ID         uuid.UUID `json:"id" format:"uuid"`
 	Domain     string    `json:"domain"`
 	TaskTypes  string    `json:"task_types"`
 	Difficulty string    `json:"difficulty"`

@@ -3,13 +3,9 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"strconv"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 	"github.com/osiobomighie/onsite/server/internal/middleware"
 	"github.com/osiobomighie/onsite/server/internal/problems"
@@ -17,86 +13,51 @@ import (
 	"go.uber.org/zap"
 )
 
-type submissionHistoryParams struct {
-	Limit  int
-	Offset int
-}
-
-func parseSubmissionHistoryParams(r *http.Request) (submissionHistoryParams, error) {
-	params := submissionHistoryParams{Limit: 20, Offset: 0}
-
-	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
-		limit, err := strconv.Atoi(rawLimit)
-		if err != nil || limit <= 0 || limit > 100 {
-			return params, fmt.Errorf("invalid limit %q: must be an integer between 1 and 100", rawLimit)
-		}
-		params.Limit = limit
-	}
-
-	if rawOffset := r.URL.Query().Get("offset"); rawOffset != "" {
-		offset, err := strconv.Atoi(rawOffset)
-		if err != nil || offset < 0 {
-			return params, fmt.Errorf("invalid offset %q: must be a non-negative integer", rawOffset)
-		}
-		params.Offset = offset
-	}
-
-	return params, nil
-}
-
 type submissionHistoryLister func(ctx context.Context, userID string, problemID uuid.UUID, limit, offset int) ([]submissions.HistoryItem, int, error)
 
-type listSubmissionHistoryResponse struct {
-	Data   []submissions.HistoryItem `json:"data"`
-	Total  int                       `json:"total"`
+type ListSubmissionHistoryInput struct {
+	ProblemID uuid.UUID `path:"id" format:"uuid" doc:"Problem ID."`
+	Limit     int       `query:"limit" default:"20" minimum:"1" maximum:"100" doc:"Page size."`
+	Offset    int       `query:"offset" default:"0" minimum:"0" doc:"Number of attempts to skip."`
+}
+
+type ListSubmissionHistoryResponse struct {
+	Data   []submissions.HistoryItem `json:"data" nullable:"false"`
+	Total  int                       `json:"total" doc:"Total attempts for this problem, across all pages."`
 	Limit  int                       `json:"limit"`
 	Offset int                       `json:"offset"`
 }
 
+type ListSubmissionHistoryOutput struct {
+	Body ListSubmissionHistoryResponse
+}
+
 // ListSubmissionHistoryHandler returns the current user's attempts for one
 // problem without loading submitted files or detailed grading results.
-func ListSubmissionHistoryHandler(lister submissionHistoryLister) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := middleware.UserIDFromContext(r.Context())
+func ListSubmissionHistoryHandler(lister submissionHistoryLister) func(context.Context, *ListSubmissionHistoryInput) (*ListSubmissionHistoryOutput, error) {
+	return func(ctx context.Context, in *ListSubmissionHistoryInput) (*ListSubmissionHistoryOutput, error) {
+		userID, ok := middleware.UserIDFromContext(ctx)
 		if !ok {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
+			return nil, huma.Error401Unauthorized("unauthorized")
 		}
 
-		problemID, err := uuid.Parse(chi.URLParam(r, "id"))
-		if err != nil {
-			http.Error(w, "invalid problem id: must be a UUID", http.StatusBadRequest)
-			return
-		}
-
-		params, err := parseSubmissionHistoryParams(r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-
-		items, total, err := lister(r.Context(), userID, problemID, params.Limit, params.Offset)
+		items, total, err := lister(ctx, userID, in.ProblemID, in.Limit, in.Offset)
 		if err != nil {
 			if errors.Is(err, problems.ErrNotFound) {
-				http.Error(w, "problem not found", http.StatusNotFound)
-				return
+				return nil, huma.Error404NotFound("problem not found")
 			}
 			zap.L().Error("list submission history failed", zap.Error(err))
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
+			return nil, huma.Error500InternalServerError("internal server error")
 		}
 		if items == nil {
 			items = []submissions.HistoryItem{}
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(listSubmissionHistoryResponse{
+		return &ListSubmissionHistoryOutput{Body: ListSubmissionHistoryResponse{
 			Data:   items,
 			Total:  total,
-			Limit:  params.Limit,
-			Offset: params.Offset,
-		}); err != nil {
-			zap.L().Error("encoding submission history response", zap.Error(err))
-		}
+			Limit:  in.Limit,
+			Offset: in.Offset,
+		}}, nil
 	}
 }

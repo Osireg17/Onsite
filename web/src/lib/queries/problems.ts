@@ -4,19 +4,15 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useApiClient } from '@/lib/api'
+import { unwrap, useApiClient } from '@/lib/api'
 import type { Difficulty, Domain } from '@/lib/problems'
-import type {
-  UUID,
-  SubmissionResult,
-  ProblemDetail,
-  SubmitCodeRequest,
-  ListSubmissionsResponse,
-} from '@/lib/types'
+import type { UUID, SubmitCodeRequest } from '@/lib/types'
 
 export type {
+  Problem,
   ProblemDetail,
   SubmitCodeRequest,
+  ListProblemsResponse,
   ListSubmissionsResponse,
 } from '@/lib/types'
 
@@ -42,42 +38,8 @@ export interface ProblemListParams {
   page: number
 }
 
-export interface Problem {
-  id: UUID
-  domain: string
-  task_types: string
-  difficulty: string
-  title: string
-  created_at: string
-}
-
-export interface ListProblemsResponse {
-  data: Problem[]
-  total: number
-  limit: number
-  offset: number
-}
-
-// Mirrors cmd/api/handlers.go's list query parameters and
-// server/internal/problems/repository.go's offset pagination.
-export function buildProblemsPath(params: ProblemListParams): string {
-  const search = new URLSearchParams()
-
-  if (params.difficulty) {
-    search.set('difficulty', params.difficulty)
-  }
-  if (params.domain) {
-    search.set('domain', params.domain)
-  }
-
-  search.set('limit', String(PROBLEMS_PAGE_SIZE))
-  search.set('offset', String((params.page - 1) * PROBLEMS_PAGE_SIZE))
-
-  return `/problems?${search.toString()}`
-}
-
 export function useProblems(params: ProblemListParams) {
-  const apiFetch = useApiClient()
+  const client = useApiClient()
 
   return useQuery({
     queryKey: [
@@ -86,47 +48,46 @@ export function useProblems(params: ProblemListParams) {
       params.domain ?? null,
       params.page,
     ],
-    queryFn: ({ signal }) =>
-      apiFetch<ListProblemsResponse>(buildProblemsPath(params), { signal }),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await client.GET('/problems', {
+          params: {
+            query: {
+              difficulty: params.difficulty,
+              domain: params.domain,
+              limit: PROBLEMS_PAGE_SIZE,
+              offset: (params.page - 1) * PROBLEMS_PAGE_SIZE,
+            },
+          },
+          signal,
+        }),
+      ),
     placeholderData: keepPreviousData,
   })
 }
 
-export function buildProblemPath(id: UUID): string {
-  return `/problems/${id}`
-}
-
-// Mirrors the limit/offset query parameters parsed in
-// server/cmd/api/handlers/submission_history_handler.go.
-export function buildSubmissionsPath(problemId: UUID, page: number): string {
-  const search = new URLSearchParams()
-  search.set('limit', String(SUBMISSIONS_PAGE_SIZE))
-  search.set('offset', String((page - 1) * SUBMISSIONS_PAGE_SIZE))
-
-  return `/problems/${problemId}/submissions?${search.toString()}`
-}
-
 export function useProblem(id: UUID) {
-  const apiFetch = useApiClient()
+  const client = useApiClient()
 
   return useQuery({
     queryKey: ['problem', id],
-    queryFn: ({ signal }) =>
-      apiFetch<ProblemDetail>(buildProblemPath(id), { signal }),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await client.GET('/problems/{id}', {
+          params: { path: { id } },
+          signal,
+        }),
+      ),
   })
 }
 
 export function useSubmitCode() {
-  const apiFetch = useApiClient()
+  const client = useApiClient()
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (req: SubmitCodeRequest) =>
-      apiFetch<SubmissionResult>('/submissions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req),
-      }),
+    mutationFn: async (req: SubmitCodeRequest) =>
+      unwrap(await client.POST('/submissions', { body: req })),
     // A successful run is a new row in this problem's history, so the cache
     // for it is stale the moment the mutation resolves. Invalidating here
     // rather than at the call site means every caller gets it — a submit
@@ -151,14 +112,23 @@ export function useSubmissionHistory(
   page: number,
   enabled: boolean,
 ) {
-  const apiFetch = useApiClient()
+  const client = useApiClient()
 
   return useQuery({
     queryKey: submissionsKey(problemId, page),
-    queryFn: ({ signal }) =>
-      apiFetch<ListSubmissionsResponse>(buildSubmissionsPath(problemId, page), {
-        signal,
-      }),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await client.GET('/problems/{id}/submissions', {
+          params: {
+            path: { id: problemId },
+            query: {
+              limit: SUBMISSIONS_PAGE_SIZE,
+              offset: (page - 1) * SUBMISSIONS_PAGE_SIZE,
+            },
+          },
+          signal,
+        }),
+      ),
     enabled,
     // Paging keeps the previous page on screen instead of flashing the
     // loading state, matching useProblems.

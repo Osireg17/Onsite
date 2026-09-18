@@ -1,28 +1,20 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/google/uuid"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/submissions"
 )
 
-// withUserID attaches Clerk session claims to the request context, the way
-// authMiddleware.RequireAuth does for a real request.
-func withUserID(r *http.Request, userID string) *http.Request {
-	claims := &clerk.SessionClaims{RegisteredClaims: clerk.RegisteredClaims{Subject: userID}}
-	return r.WithContext(clerk.ContextWithSessionClaims(r.Context(), claims))
-}
+const jsonContentType = "Content-Type: application/json"
 
 func stubCreator(sub *submissions.Submission, err error) submissionCreator {
 	return func(_ context.Context, _ string, _ uuid.UUID, _ []submissions.CandidateFile) (*submissions.Submission, error) {
@@ -30,14 +22,13 @@ func stubCreator(sub *submissions.Submission, err error) submissionCreator {
 	}
 }
 
-func newSubmissionRequest(body string) *http.Request {
-	return httptest.NewRequest(http.MethodPost, "/submissions", bytes.NewBufferString(body))
+func validBody(problemID uuid.UUID) CreateSubmissionRequest {
+	return CreateSubmissionRequest{ProblemID: problemID, Files: []SubmissionFile{{Path: "main.py", Content: "code"}}}
 }
 
 func TestCreateSubmissionHandler_201OnSuccess(t *testing.T) {
 	problemID := uuid.New()
 	subID := uuid.New()
-	now := time.Now()
 	sub := &submissions.Submission{
 		ID:        subID,
 		ProblemID: problemID,
@@ -47,20 +38,24 @@ func TestCreateSubmissionHandler_201OnSuccess(t *testing.T) {
 			Passed:            true,
 			Cases:             []submissions.TestCaseResult{{TestID: "test_main.py::test_add", Path: "test_main.py", Name: "test_add", Passed: true}},
 		},
-		CreatedAt: now,
+		CreatedAt: time.Now(),
 	}
-	handler := CreateSubmissionHandler(stubCreator(sub, nil))
 
-	body := `{"problem_id":"` + problemID.String() + `","files":[{"path":"main.py","content":"code"}]}`
-	w := httptest.NewRecorder()
-	r := withUserID(newSubmissionRequest(body), "user_123")
-	handler.ServeHTTP(w, r)
+	var gotUserID string
+	var gotFiles []submissions.CandidateFile
+	creator := func(_ context.Context, userID string, _ uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
+		gotUserID, gotFiles = userID, files
+		return sub, nil
+	}
+	api := newTestAPI(t, Deps{CreateSubmission: creator})
+
+	w := api.Post("/submissions", validBody(problemID))
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
 	}
-	var resp createSubmissionResponse
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+	var resp CreateSubmissionResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decoding response: %v", err)
 	}
 	if resp.ID != subID {
@@ -72,14 +67,41 @@ func TestCreateSubmissionHandler_201OnSuccess(t *testing.T) {
 	if len(resp.Cases) != 1 {
 		t.Errorf("expected 1 case, got %d", len(resp.Cases))
 	}
+	if gotUserID != "user_123" {
+		t.Errorf("expected creator called as user_123, got %q", gotUserID)
+	}
+	if len(gotFiles) != 1 || gotFiles[0].Path != "main.py" || gotFiles[0].Content != "code" {
+		t.Errorf("unexpected files passed to creator: %+v", gotFiles)
+	}
+}
+
+func TestCreateSubmissionHandler_201NilCasesIsArrayNotNull(t *testing.T) {
+	sub := &submissions.Submission{
+		ID:        uuid.New(),
+		ProblemID: uuid.New(),
+		Result:    submissions.GradeResult{Status: "runner_error", StatusDescription: "Runner error"},
+		CreatedAt: time.Now(),
+	}
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(sub, nil)})
+
+	w := api.Post("/submissions", validBody(sub.ProblemID))
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if string(raw["cases"]) != "[]" {
+		t.Errorf("expected cases=[], got %s", raw["cases"])
+	}
 }
 
 func TestCreateSubmissionHandler_401WithoutAuthContext(t *testing.T) {
-	handler := CreateSubmissionHandler(stubCreator(nil, nil))
+	api := newTestAPIWithAuth(t, Deps{CreateSubmission: stubCreator(nil, nil)}, noClaimsAuth)
 
-	w := httptest.NewRecorder()
-	r := newSubmissionRequest(`{"problem_id":"` + uuid.New().String() + `"}`)
-	handler.ServeHTTP(w, r)
+	w := api.Post("/submissions", validBody(uuid.New()))
 
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", w.Code)
@@ -87,23 +109,37 @@ func TestCreateSubmissionHandler_401WithoutAuthContext(t *testing.T) {
 }
 
 func TestCreateSubmissionHandler_400OnMalformedJSON(t *testing.T) {
-	handler := CreateSubmissionHandler(stubCreator(nil, nil))
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, nil)})
 
-	w := httptest.NewRecorder()
-	r := withUserID(newSubmissionRequest(`not json`), "user_123")
-	handler.ServeHTTP(w, r)
+	w := api.Post("/submissions", jsonContentType, strings.NewReader("not json"))
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
 	}
 }
 
-func TestCreateSubmissionHandler_400OnMissingProblemID(t *testing.T) {
-	handler := CreateSubmissionHandler(stubCreator(nil, nil))
+func TestCreateSubmissionHandler_422OnMissingRequiredFields(t *testing.T) {
+	for name, body := range map[string]string{
+		"missing problem_id": `{"files":[]}`,
+		"missing files":      `{"problem_id":"` + uuid.NewString() + `"}`,
+		"non-uuid problem":   `{"problem_id":"nope","files":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, nil)})
 
-	w := httptest.NewRecorder()
-	r := withUserID(newSubmissionRequest(`{"files":[]}`), "user_123")
-	handler.ServeHTTP(w, r)
+			w := api.Post("/submissions", jsonContentType, strings.NewReader(body))
+
+			if w.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("expected 422, got %d: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestCreateSubmissionHandler_400OnNilProblemID(t *testing.T) {
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, nil)})
+
+	w := api.Post("/submissions", validBody(uuid.Nil))
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
@@ -111,12 +147,9 @@ func TestCreateSubmissionHandler_400OnMissingProblemID(t *testing.T) {
 }
 
 func TestCreateSubmissionHandler_404OnProblemNotFound(t *testing.T) {
-	handler := CreateSubmissionHandler(stubCreator(nil, problems.ErrNotFound))
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, problems.ErrNotFound)})
 
-	body := `{"problem_id":"` + uuid.New().String() + `"}`
-	w := httptest.NewRecorder()
-	r := withUserID(newSubmissionRequest(body), "user_123")
-	handler.ServeHTTP(w, r)
+	w := api.Post("/submissions", validBody(uuid.New()))
 
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", w.Code)
@@ -124,12 +157,9 @@ func TestCreateSubmissionHandler_404OnProblemNotFound(t *testing.T) {
 }
 
 func TestCreateSubmissionHandler_400OnInvalidFile(t *testing.T) {
-	handler := CreateSubmissionHandler(stubCreator(nil, submissions.ErrInvalidFile))
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, submissions.ErrInvalidFile)})
 
-	body := `{"problem_id":"` + uuid.New().String() + `"}`
-	w := httptest.NewRecorder()
-	r := withUserID(newSubmissionRequest(body), "user_123")
-	handler.ServeHTTP(w, r)
+	w := api.Post("/submissions", validBody(uuid.New()))
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
@@ -137,12 +167,9 @@ func TestCreateSubmissionHandler_400OnInvalidFile(t *testing.T) {
 }
 
 func TestCreateSubmissionHandler_502OnGradingUnavailable(t *testing.T) {
-	handler := CreateSubmissionHandler(stubCreator(nil, submissions.ErrGradingUnavailable))
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, submissions.ErrGradingUnavailable)})
 
-	body := `{"problem_id":"` + uuid.New().String() + `"}`
-	w := httptest.NewRecorder()
-	r := withUserID(newSubmissionRequest(body), "user_123")
-	handler.ServeHTTP(w, r)
+	w := api.Post("/submissions", validBody(uuid.New()))
 
 	if w.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502, got %d", w.Code)
@@ -150,12 +177,9 @@ func TestCreateSubmissionHandler_502OnGradingUnavailable(t *testing.T) {
 }
 
 func TestCreateSubmissionHandler_500OnGenericError(t *testing.T) {
-	handler := CreateSubmissionHandler(stubCreator(nil, errors.New("db down")))
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, errors.New("db down"))})
 
-	body := `{"problem_id":"` + uuid.New().String() + `"}`
-	w := httptest.NewRecorder()
-	r := withUserID(newSubmissionRequest(body), "user_123")
-	handler.ServeHTTP(w, r)
+	w := api.Post("/submissions", validBody(uuid.New()))
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", w.Code)

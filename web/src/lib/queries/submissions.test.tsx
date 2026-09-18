@@ -5,19 +5,26 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { useSubmissionHistory, useSubmitCode } from './problems'
 import type { ListSubmissionsResponse, UUID } from '@/lib/types'
 
-const apiFetch = vi.fn()
-vi.mock('@/lib/api', () => ({
-  useApiClient: () => apiFetch,
-  ApiError: class ApiError extends Error {},
+const client = { GET: vi.fn(), POST: vi.fn() }
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  useApiClient: () => client,
 }))
+
+const HISTORY_PATH = '/problems/{id}/submissions'
 
 const problemId = '550e8400-e29b-41d4-a716-446655440000' as UUID
 
 /** How many history requests have gone out for this problem so far. */
 function historyCallCount(): number {
-  return apiFetch.mock.calls.filter((call) =>
-    String(call[0]).startsWith(`/problems/${problemId}/submissions`),
+  return client.GET.mock.calls.filter(
+    ([path, init]) =>
+      path === HISTORY_PATH && init?.params?.path?.id === problemId,
   ).length
+}
+
+function totalCalls(): number {
+  return client.GET.mock.calls.length + client.POST.mock.calls.length
 }
 
 function page(overrides: Partial<ListSubmissionsResponse> = {}) {
@@ -41,8 +48,14 @@ function wrapper() {
 }
 
 beforeEach(() => {
-  apiFetch.mockReset()
+  client.GET.mockReset()
+  client.POST.mockReset()
+  client.POST.mockResolvedValue({ data: {}, response: new Response() })
 })
+
+function respondWithPage(p: ListSubmissionsResponse) {
+  client.GET.mockResolvedValue({ data: p, response: new Response() })
+}
 
 describe('useSubmissionHistory', () => {
   it('fires no request while disabled', () => {
@@ -51,11 +64,11 @@ describe('useSubmissionHistory', () => {
     })
     // The history tab is one of three panes; an unopened tab must not cost
     // the candidate a request on page load.
-    expect(apiFetch).not.toHaveBeenCalled()
+    expect(client.GET).not.toHaveBeenCalled()
   })
 
   it('requests the page it was asked for', async () => {
-    apiFetch.mockResolvedValue(page({ total: 45, offset: 40 }))
+    respondWithPage(page({ total: 45, offset: 40 }))
 
     const { result } = renderHook(
       () => useSubmissionHistory(problemId, 3, true),
@@ -63,14 +76,19 @@ describe('useSubmissionHistory', () => {
     )
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiFetch).toHaveBeenCalledWith(
-      `/problems/${problemId}/submissions?limit=20&offset=40`,
-      expect.anything(),
+    expect(client.GET).toHaveBeenCalledWith(
+      HISTORY_PATH,
+      expect.objectContaining({
+        params: {
+          path: { id: problemId },
+          query: { limit: 20, offset: 40 },
+        },
+      }),
     )
   })
 
   it('caches pages separately rather than overwriting one another', async () => {
-    apiFetch.mockResolvedValue(page())
+    respondWithPage(page())
     const Wrapper = wrapper()
 
     const first = renderHook(() => useSubmissionHistory(problemId, 1, true), {
@@ -84,13 +102,13 @@ describe('useSubmissionHistory', () => {
     await waitFor(() => expect(second.result.current.isSuccess).toBe(true))
 
     // Two distinct cache entries, so paging back doesn't refetch page 1.
-    expect(apiFetch).toHaveBeenCalledTimes(2)
+    expect(client.GET).toHaveBeenCalledTimes(2)
   })
 })
 
 describe('useSubmitCode', () => {
   it('invalidates the problem history so a new attempt appears without a reload', async () => {
-    apiFetch.mockResolvedValue(page())
+    respondWithPage(page())
     const Wrapper = wrapper()
 
     const history = renderHook(() => useSubmissionHistory(problemId, 1, true), {
@@ -99,7 +117,7 @@ describe('useSubmitCode', () => {
     await waitFor(() => expect(history.result.current.isSuccess).toBe(true))
 
     const submit = renderHook(() => useSubmitCode(), { wrapper: Wrapper })
-    const callsBeforeSubmit = apiFetch.mock.calls.length
+    const callsBeforeSubmit = totalCalls()
 
     await act(async () => {
       await submit.result.current.mutateAsync({
@@ -110,13 +128,13 @@ describe('useSubmitCode', () => {
 
     // POST /submissions, then the refetched history page.
     await waitFor(() =>
-      expect(apiFetch.mock.calls.length).toBeGreaterThan(callsBeforeSubmit + 1),
+      expect(totalCalls()).toBeGreaterThan(callsBeforeSubmit + 1),
     )
     expect(historyCallCount()).toBeGreaterThan(1)
   })
 
   it('invalidates every cached page, not just the visible one', async () => {
-    apiFetch.mockResolvedValue(page())
+    respondWithPage(page())
     const Wrapper = wrapper()
 
     const p1 = renderHook(() => useSubmissionHistory(problemId, 1, true), {

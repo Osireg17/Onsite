@@ -2,6 +2,11 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SubmissionResult } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { ResultsPanel } from './ResultsPanel'
 
 interface ResultsDrawerProps {
@@ -27,17 +32,13 @@ export function ResultsDrawer({
   onToggle,
 }: ResultsDrawerProps) {
   return (
-    <div
+    <Collapsible
+      open={open}
+      onOpenChange={() => onToggle()}
       data-testid="results-drawer"
       className="flex max-h-[min(280px,45%)] shrink-0 flex-col overflow-hidden border-t bg-background"
     >
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls="results-drawer-body"
-        className="flex h-9 shrink-0 items-center gap-2 px-4 text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-      >
+      <CollapsibleTrigger className="flex h-9 shrink-0 items-center gap-2 px-4 text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground">
         {open ? (
           <ChevronDown className="size-3.5 shrink-0" />
         ) : (
@@ -45,17 +46,12 @@ export function ResultsDrawer({
         )}
         <span className="font-medium text-foreground">Test Results</span>
         <ResultsSummary result={result} isSubmitting={isSubmitting} />
-      </button>
+      </CollapsibleTrigger>
 
-      {open && (
-        <div
-          id="results-drawer-body"
-          className="min-h-0 flex-1 overflow-hidden"
-        >
-          <ResultsPanel result={result} isSubmitting={isSubmitting} />
-        </div>
-      )}
-    </div>
+      <CollapsibleContent className="min-h-0 flex-1 overflow-hidden">
+        <ResultsPanel result={result} isSubmitting={isSubmitting} />
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 

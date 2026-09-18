@@ -1,0 +1,80 @@
+import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi } from 'vitest'
+import { Sidebar } from './Sidebar'
+import type { ProblemFile } from '@/lib/types'
+
+const files: ProblemFile[] = [
+  { path: 'src/cart.py', content: 'x = 1', role: 'starter' },
+  { path: 'tests/test_cart.py', content: 'assert True', role: 'test' },
+  { path: 'README.md', content: '# Spec', role: 'spec' },
+]
+
+function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
+  const props = {
+    view: 'problem' as const,
+    onViewChange: vi.fn(),
+    specContent: '# Shopping cart\n\nImplement the total.',
+    files,
+    activeFile: 'src/cart.py',
+    onFileSelect: vi.fn(),
+    isCollapsed: false,
+    onToggleCollapse: vi.fn(),
+    ...overrides,
+  }
+  return { props, ...render(<Sidebar {...props} />) }
+}
+
+describe('Sidebar', () => {
+  it('renders a tab for each view', () => {
+    renderSidebar()
+    expect(screen.getByRole('tab', { name: 'Problem' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument()
+  })
+
+  it('marks the active view as selected', () => {
+    renderSidebar({ view: 'explorer' })
+    expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Problem' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    )
+  })
+
+  it('renders the spec markdown in the problem view', () => {
+    renderSidebar()
+    expect(
+      screen.getByRole('heading', { name: 'Shopping cart' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renders the file explorer in the explorer view, hiding the spec file', () => {
+    renderSidebar({ view: 'explorer' })
+    expect(screen.getByText('src/cart.py')).toBeInTheDocument()
+    expect(screen.getByText('tests/test_cart.py')).toBeInTheDocument()
+    // spec and source files are never listed for the candidate
+    expect(screen.queryByText('README.md')).not.toBeInTheDocument()
+  })
+
+  it('reports the view the user picked', () => {
+    const { props } = renderSidebar()
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
+    expect(props.onViewChange).toHaveBeenCalledWith('explorer')
+  })
+
+  it('exposes the scrolling viewport, not the wrapper, as the problem pane', () => {
+    renderSidebar()
+    // The e2e spec sets scrollTop on this element, so it has to be the
+    // ScrollArea viewport rather than its positioning Root.
+    const pane = screen.getByTestId('problem-pane')
+    expect(pane).toHaveAttribute('data-slot', 'scroll-area-viewport')
+  })
+
+  it('calls onToggleCollapse from the collapse control', () => {
+    const { props } = renderSidebar()
+    fireEvent.click(screen.getByTitle('Collapse sidebar'))
+    expect(props.onToggleCollapse).toHaveBeenCalled()
+  })
+})

@@ -87,7 +87,7 @@ describe('ResultsPanel', () => {
     expect(screen.getByText(message)).toBeInTheDocument()
   })
 
-  it('does not show expand arrow for passing tests', () => {
+  it('renders a case with no traceback as a static row, not a trigger', () => {
     const result = makeResult({
       passed: true,
       cases: [
@@ -95,7 +95,61 @@ describe('ResultsPanel', () => {
       ],
     })
     render(<ResultsPanel result={result} isSubmitting={false} />)
-    // No expand chevron — button is disabled, no ▼ rendered
-    expect(screen.queryByText('▼')).not.toBeInTheDocument()
+
+    expect(screen.getByText('test_ok')).toBeInTheDocument()
+    // Nothing to reveal, so there is no accordion trigger to click at all.
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('renders a case with a traceback as a collapsed trigger', () => {
+    const result = makeResult({
+      passed: false,
+      cases: [
+        {
+          test_id: 't1',
+          path: 'test.py',
+          name: 'test_bad',
+          passed: false,
+          message: 'boom',
+        },
+      ],
+    })
+    render(<ResultsPanel result={result} isSubmitting={false} />)
+
+    expect(screen.getByRole('button', { name: /test_bad/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
+  it('keeps two tracebacks open at once', () => {
+    const result = makeResult({
+      passed: false,
+      cases: [
+        {
+          test_id: 't1',
+          path: 'test.py',
+          name: 'test_one',
+          passed: false,
+          message: 'first failure',
+        },
+        {
+          test_id: 't2',
+          path: 'test.py',
+          name: 'test_two',
+          passed: false,
+          message: 'second failure',
+        },
+      ],
+    })
+    render(<ResultsPanel result={result} isSubmitting={false} />)
+
+    fireEvent.click(screen.getByText('test_one'))
+    fireEvent.click(screen.getByText('test_two'))
+
+    // `multiple` — opening the second must not close the first, so a
+    // candidate can compare failures side by side.
+    expect(screen.getByText('first failure')).toBeInTheDocument()
+    expect(screen.getByText('second failure')).toBeInTheDocument()
   })
 })

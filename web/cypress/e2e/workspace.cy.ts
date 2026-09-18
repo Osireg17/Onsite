@@ -190,10 +190,11 @@ describe('problem workspace layout', () => {
     })
 
     // A 14-case list is taller than the cap, so the list scrolls internally
-    // rather than the drawer growing or the page scrolling.
-    cy.get('#results-drawer-body ul').then(($ul) => {
-      const ul = $ul[0]
-      expect(ul.scrollHeight).to.be.greaterThan(ul.clientHeight)
+    // rather than the drawer growing or the page scrolling. The scroller is
+    // the ScrollArea viewport — the Root around it only positions.
+    cy.get('[data-testid="results-list"]').then(($viewport) => {
+      const viewport = $viewport[0]
+      expect(viewport.scrollHeight).to.be.greaterThan(viewport.clientHeight)
     })
     expectNoDocumentScroll()
   })

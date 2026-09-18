@@ -11,6 +11,7 @@ import { Nav } from '@/components/landing/Nav'
 import { Footer } from '@/components/landing/Footer'
 import { ErrorState } from '@/components/states/ErrorState'
 import { NotFoundState } from '@/components/states/NotFoundState'
+import { Toaster } from '@/components/ui/toast'
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -68,6 +69,7 @@ function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       {!fullBleed && <Footer />}
+      <Toaster />
       <TanStackRouterDevtools position="bottom-right" />
     </div>
   )

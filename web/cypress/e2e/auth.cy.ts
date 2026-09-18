@@ -1,8 +1,10 @@
 import { signInTestUser } from '../support/auth'
 
 const hasBackend = Cypress.expose('hasBackend') as boolean
+const hasTestUser = Cypress.expose('hasTestUser') as boolean
 
-const itWithBackend = hasBackend ? it : it.skip
+const itWithBackend = hasBackend && hasTestUser ? it : it.skip
+const itWithTestUser = hasTestUser ? it : it.skip
 
 function visitSignedOut(path: string) {
   // Clerk's cross-origin client cookie can survive between spec files, so a
@@ -49,14 +51,17 @@ describe('Clerk auth on /profile', () => {
     cy.url().should('include', '/sign-in')
   })
 
-  it('lets a signed-in user load their profile and navigate from the avatar', () => {
-    cy.visit('/')
-    signInTestUser()
+  itWithTestUser(
+    'lets a signed-in user load their profile and navigate from the avatar',
+    () => {
+      cy.visit('/')
+      signInTestUser()
 
-    cy.get('.cl-userButtonTrigger').click()
-    cy.contains('button', /manage account/i).click()
+      cy.get('.cl-userButtonTrigger').click()
+      cy.contains('button', /manage account/i).click()
 
-    cy.url().should('include', '/profile')
-    cy.contains('h1', 'Your profile').should('be.visible')
-  })
+      cy.url().should('include', '/profile')
+      cy.contains('h1', 'Your profile').should('be.visible')
+    },
+  )
 })

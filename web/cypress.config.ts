@@ -14,6 +14,11 @@ export default defineConfig({
   e2e: {
     baseUrl: 'http://localhost:5173',
     setupNodeEvents(on, config) {
+      config.expose = {
+        ...config.expose,
+        hasTestUser: Boolean(config.env.test_user && config.env.test_password),
+      }
+
       for (const key of ['CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY']) {
         if (!process.env[key]) {
           throw new Error(

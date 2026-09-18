@@ -46,11 +46,30 @@ export async function completeTestSignInSecondFactor(
     )
   }
 
-  await signIn.prepareSecondFactor(
-    factor.strategy === 'email_code'
-      ? { strategy: 'email_code', emailAddressId: factor.emailAddressId! }
-      : { strategy: 'phone_code', phoneNumberId: factor.phoneNumberId! },
-  )
+  let prepareParams: PrepareCodeFactor
+  if (factor.strategy === 'email_code') {
+    if (!factor.emailAddressId) {
+      throw new Error(
+        'Clerk offered email_code verification without an emailAddressId.',
+      )
+    }
+    prepareParams = {
+      strategy: 'email_code',
+      emailAddressId: factor.emailAddressId,
+    }
+  } else {
+    if (!factor.phoneNumberId) {
+      throw new Error(
+        'Clerk offered phone_code verification without a phoneNumberId.',
+      )
+    }
+    prepareParams = {
+      strategy: 'phone_code',
+      phoneNumberId: factor.phoneNumberId,
+    }
+  }
+
+  await signIn.prepareSecondFactor(prepareParams)
 
   return signIn.attemptSecondFactor({
     strategy: factor.strategy as 'email_code' | 'phone_code',

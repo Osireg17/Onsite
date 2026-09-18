@@ -41,4 +41,20 @@ describe('completeTestSignInSecondFactor', () => {
       code: '424242',
     })
   })
+
+  it('rejects an incomplete factor before calling Clerk', async () => {
+    const pending = makeSignIn({
+      status: 'needs_client_trust',
+      createdSessionId: null,
+      supportedSecondFactors: [{ strategy: 'email_code' }],
+    })
+
+    await expect(
+      completeTestSignInSecondFactor(pending, '424242'),
+    ).rejects.toThrow(
+      'Clerk offered email_code verification without an emailAddressId.',
+    )
+    expect(pending.prepareSecondFactor).not.toHaveBeenCalled()
+    expect(pending.attemptSecondFactor).not.toHaveBeenCalled()
+  })
 })

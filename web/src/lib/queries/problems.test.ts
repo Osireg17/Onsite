@@ -4,6 +4,7 @@ import {
   buildProblemPath,
   buildSubmissionsPath,
   PROBLEMS_PAGE_SIZE,
+  SUBMISSIONS_PAGE_SIZE,
 } from './problems'
 import type { UUID } from '@/lib/types'
 
@@ -36,7 +37,21 @@ describe('buildProblemPath', () => {
 })
 
 describe('buildSubmissionsPath', () => {
-  it('returns the submission history path for a given problem id', () => {
-    expect(buildSubmissionsPath(testId)).toBe(`/problems/${testId}/submissions`)
+  it('requests the first page with the fixed page size', () => {
+    expect(buildSubmissionsPath(testId, 1)).toBe(
+      `/problems/${testId}/submissions?limit=${SUBMISSIONS_PAGE_SIZE}&offset=0`,
+    )
+  })
+
+  it('converts pages to offsets', () => {
+    expect(buildSubmissionsPath(testId, 3)).toBe(
+      `/problems/${testId}/submissions?limit=${SUBMISSIONS_PAGE_SIZE}&offset=${SUBMISSIONS_PAGE_SIZE * 2}`,
+    )
+  })
+
+  it('never sends a limit the server would reject', () => {
+    // submission_history_handler.go 400s on limit outside 1..100.
+    expect(SUBMISSIONS_PAGE_SIZE).toBeGreaterThanOrEqual(1)
+    expect(SUBMISSIONS_PAGE_SIZE).toBeLessThanOrEqual(100)
   })
 })

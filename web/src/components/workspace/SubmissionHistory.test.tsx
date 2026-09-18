@@ -54,6 +54,22 @@ describe('SubmissionHistory', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading attempts')
   })
 
+  it('shows loading, not an error, before the enabled query has started', () => {
+    // A query that has just flipped from disabled to enabled fetches in an
+    // effect, so its first render has no data, no error and isLoading false.
+    // That is the frame a candidate sees when they open the History tab.
+    renderHistory({
+      data: undefined,
+      isInitialLoading: false,
+      hasError: false,
+    })
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading attempts')
+    expect(
+      screen.queryByText(/couldn't load your attempts/i),
+    ).not.toBeInTheDocument()
+  })
+
   it('distinguishes zero attempts from a failed fetch', () => {
     // The API returns 200 {data: [], total: 0} for a problem the candidate
     // simply hasn't tried — that must not read as an error.

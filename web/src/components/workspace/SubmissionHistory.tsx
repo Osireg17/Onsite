@@ -52,7 +52,7 @@ export function SubmissionHistory({
   onPageChange,
   onRetry,
 }: SubmissionHistoryProps) {
-  if (isInitialLoading) {
+  if (isInitialLoading || (!data && !hasError)) {
     return (
       <div
         className="flex h-full items-center justify-center gap-2 text-muted-foreground"

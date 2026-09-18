@@ -54,6 +54,10 @@ var (
 	// ErrGradingUnavailable is returned when the Judge0 call itself failed
 	// (network/timeout) rather than the candidate's code failing tests.
 	ErrGradingUnavailable = errors.New("submissions: grading service unavailable")
+	// ErrGradingTimedOut identifies the retryable subset of unavailable
+	// grading calls that exhausted Submit's synchronous deadline. It unwraps
+	// to ErrGradingUnavailable so existing callers retain their 502 mapping.
+	ErrGradingTimedOut = fmt.Errorf("%w: timed out", ErrGradingUnavailable)
 )
 
 // CandidateFile is one file from the request body. It has no Role — a
@@ -444,10 +448,12 @@ func submissionGradeContext(parent context.Context, timeout time.Duration) (cont
 
 // gradingDeadlineError keeps timeouts at the public domain boundary
 // retryable, including a deadline that fires while reading assets or saving
-// a result rather than inside Judge0 itself.
+// a result rather than inside Judge0 itself. The timeout sentinel lets the
+// HTTP boundary distinguish this candidate-facing case from other Judge0
+// availability failures while preserving ErrGradingUnavailable compatibility.
 func gradingDeadlineError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %w", ErrGradingUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrGradingTimedOut, err)
 	}
 	return err
 }

@@ -16,9 +16,14 @@ import type { ProblemDetail, UUID, SubmissionResult } from '@/lib/types'
 const SUBMISSION_ERROR_FALLBACK =
   "We couldn't submit your code. Please try again."
 const SUBMISSION_ERROR_MAX_LENGTH = 160
+const GRADING_TIMEOUT_ERROR = 'tests took too long to run'
 
 function getSubmissionErrorDescription(error: unknown): string {
-  if (error instanceof ApiError && error.status === 502) {
+  if (
+    error instanceof ApiError &&
+    error.status === 502 &&
+    error.message.trim().toLowerCase() === GRADING_TIMEOUT_ERROR
+  ) {
     return 'Tests took too long to run. Please run them again.'
   }
 

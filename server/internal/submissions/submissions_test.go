@@ -95,6 +95,17 @@ func TestSubmissionGradeContext_AddsDeadlineToBackgroundContext(t *testing.T) {
 	}
 }
 
+func TestGradingDeadlineError_IsUnavailableAndTimedOut(t *testing.T) {
+	err := gradingDeadlineError(context.DeadlineExceeded)
+
+	if !errors.Is(err, ErrGradingUnavailable) {
+		t.Fatalf("expected ErrGradingUnavailable, got %v", err)
+	}
+	if !errors.Is(err, ErrGradingTimedOut) {
+		t.Fatalf("expected ErrGradingTimedOut, got %v", err)
+	}
+}
+
 // canonicalManifest is a fixture problem: an editable starter file
 // (main.py), an untouched starter file (utils.py), plus source/test/spec
 // entries a candidate must never be able to submit against.

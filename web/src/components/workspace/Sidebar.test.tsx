@@ -1,7 +1,30 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { Sidebar } from './Sidebar'
-import type { ProblemFile } from '@/lib/types'
+import type { ProblemFile, UUID } from '@/lib/types'
+import type { SubmissionHistoryProps } from './SubmissionHistory'
+
+const history: SubmissionHistoryProps = {
+  data: {
+    data: [
+      {
+        id: '00000000-0000-0000-0000-000000000001' as UUID,
+        passed: true,
+        language: 'python',
+        created_at: new Date().toISOString(),
+      },
+    ],
+    total: 1,
+    limit: 20,
+    offset: 0,
+  },
+  isInitialLoading: false,
+  isUpdating: false,
+  hasError: false,
+  page: 1,
+  onPageChange: vi.fn(),
+  onRetry: vi.fn(),
+}
 
 const files: ProblemFile[] = [
   { path: 'src/cart.py', content: 'x = 1', role: 'starter' },
@@ -19,6 +42,7 @@ function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
     onFileSelect: vi.fn(),
     isCollapsed: false,
     onToggleCollapse: vi.fn(),
+    history,
     ...overrides,
   }
   return { props, ...render(<Sidebar {...props} />) }
@@ -29,6 +53,13 @@ describe('Sidebar', () => {
     renderSidebar()
     expect(screen.getByRole('tab', { name: 'Problem' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument()
+  })
+
+  it('renders the attempt history in the history view', () => {
+    renderSidebar({ view: 'history' })
+    expect(screen.getByText('Passed')).toBeInTheDocument()
+    expect(screen.getByText('1 attempt')).toBeInTheDocument()
   })
 
   it('marks the active view as selected', () => {

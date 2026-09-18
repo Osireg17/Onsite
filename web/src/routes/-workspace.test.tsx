@@ -13,15 +13,19 @@ import type { ProblemFile, SubmissionResult } from '@/lib/types'
 
 const TEST_CLERK_PUBLISHABLE_KEY = 'pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk'
 
-const { mockUseProblem, mockMutate } = vi.hoisted(() => ({
-  mockUseProblem: vi.fn(),
-  mockMutate: vi.fn(),
-}))
+const { mockUseProblem, mockMutate, mockUseSubmissionHistory } = vi.hoisted(
+  () => ({
+    mockUseProblem: vi.fn(),
+    mockMutate: vi.fn(),
+    mockUseSubmissionHistory: vi.fn(),
+  }),
+)
 
 vi.mock('@/lib/queries/problems', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/queries/problems')>()),
   useProblem: mockUseProblem,
   useSubmitCode: () => ({ mutate: mockMutate }),
+  useSubmissionHistory: mockUseSubmissionHistory,
 }))
 
 vi.mock('@clerk/clerk-react', async (importOriginal) => ({
@@ -116,12 +120,94 @@ describe('problem workspace layout', () => {
   beforeEach(() => {
     mockUseProblem.mockReset()
     mockMutate.mockReset()
+    mockUseSubmissionHistory.mockReset()
     mockUseProblem.mockReturnValue({
       data: { id: 'problem-1', files },
       isPending: false,
       isError: false,
       refetch: vi.fn(),
     })
+    mockUseSubmissionHistory.mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 'submission-1',
+            passed: true,
+            language: 'python',
+            created_at: new Date().toISOString(),
+          },
+        ],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      },
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+  })
+
+  it('does not fetch the attempt history until the tab is opened', async () => {
+    await renderRoute('/problems/problem-1')
+
+    // The hook is always called; what matters is that it is called disabled,
+    // so no request goes out for a pane the candidate never looked at.
+    expect(mockUseSubmissionHistory).toHaveBeenCalledWith('problem-1', 1, false)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }))
+
+    await waitFor(() =>
+      expect(mockUseSubmissionHistory).toHaveBeenCalledWith(
+        'problem-1',
+        1,
+        true,
+      ),
+    )
+  })
+
+  it('shows past attempts in the history tab', async () => {
+    await renderRoute('/problems/problem-1')
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }))
+
+    expect(await screen.findByText('Passed')).toBeInTheDocument()
+    expect(screen.getByText('1 attempt')).toBeInTheDocument()
+  })
+
+  it('returns to the first page of history after a new submission', async () => {
+    mockUseSubmissionHistory.mockReturnValue({
+      data: { data: [], total: 45, limit: 20, offset: 20 },
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+
+    await renderRoute('/problems/problem-1')
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }))
+
+    await waitFor(() =>
+      expect(mockUseSubmissionHistory).toHaveBeenCalledWith(
+        'problem-1',
+        2,
+        true,
+      ),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run Tests' }))
+    const onSuccess = mockMutate.mock.calls.at(-1)?.[1]?.onSuccess
+    onSuccess?.(makeResult())
+
+    // The attempt just made is the newest, so it is on page 1 — staying on
+    // page 2 would show a list that doesn't contain it.
+    await waitFor(() =>
+      expect(mockUseSubmissionHistory).toHaveBeenLastCalledWith(
+        'problem-1',
+        1,
+        true,
+      ),
+    )
   })
 
   it('starts with the results drawer collapsed but visible', async () => {

@@ -8,6 +8,7 @@ import {
   ResizablePanelGroup,
 } from '@/components/ui/resizable'
 import { Sidebar, type SidebarView } from './Sidebar'
+import type { SubmissionHistoryProps } from './SubmissionHistory'
 import { EditorPanel } from './EditorPanel'
 import { ResultsDrawer } from './ResultsDrawer'
 
@@ -20,6 +21,7 @@ interface WorkspaceLayoutProps {
   submissionResult: SubmissionResult | null
   isSubmitting: boolean
   resultsOpen: boolean
+  history: SubmissionHistoryProps
   onSidebarViewChange: (view: SidebarView) => void
   onFileSelect: (path: string) => void
   onFileChange: (path: string, value: string) => void
@@ -36,6 +38,7 @@ export function WorkspaceLayout({
   submissionResult,
   isSubmitting,
   resultsOpen,
+  history,
   onSidebarViewChange,
   onFileSelect,
   onFileChange,
@@ -77,6 +80,7 @@ export function WorkspaceLayout({
           onFileSelect={onFileSelect}
           isCollapsed={sidebarCollapsed}
           onToggleCollapse={toggleSidebar}
+          history={history}
         />
       </ResizablePanel>
 

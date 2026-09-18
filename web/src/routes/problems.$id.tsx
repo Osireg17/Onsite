@@ -1,6 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useProblem, useSubmitCode } from '@/lib/queries/problems'
+import {
+  useProblem,
+  useSubmitCode,
+  useSubmissionHistory,
+} from '@/lib/queries/problems'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import type { SidebarView } from '@/components/workspace/Sidebar'
 import { ErrorState } from '@/components/states/ErrorState'
@@ -85,7 +89,15 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
 
   const [resultsOpen, setResultsOpen] = useState(false)
 
+  const [historyPage, setHistoryPage] = useState(1)
+
   const { mutate: submitCode } = useSubmitCode()
+
+  const history = useSubmissionHistory(
+    problem.id,
+    historyPage,
+    sidebarView === 'history',
+  )
 
   const specContent =
     problem.files.find((file) => file.role === 'spec')?.content ?? ''
@@ -106,7 +118,10 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
     submitCode(
       { problem_id: problem.id, files },
       {
-        onSuccess: (result) => setSubmissionResult(result),
+        onSuccess: (result) => {
+          setSubmissionResult(result)
+          setHistoryPage(1)
+        },
         onError: (error) => {
           setSubmissionResult(null)
 
@@ -132,6 +147,15 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
         submissionResult={submissionResult}
         isSubmitting={isSubmitting}
         resultsOpen={resultsOpen}
+        history={{
+          data: history.data,
+          isInitialLoading: history.isLoading,
+          isUpdating: history.isFetching && !history.isLoading,
+          hasError: history.isError,
+          page: historyPage,
+          onPageChange: setHistoryPage,
+          onRetry: () => void history.refetch(),
+        }}
         onSidebarViewChange={setSidebarView}
         onFileSelect={setActiveFile}
         onFileChange={(path, value) =>

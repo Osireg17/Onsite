@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClerkOfflineError } from '@clerk/react/errors'
 import { ApiError, unwrap, useApiClient } from './api'
 
@@ -26,6 +26,11 @@ describe('useApiClient', () => {
   beforeEach(() => {
     mockGetToken.mockReset()
     vi.stubGlobal('fetch', vi.fn())
+    vi.stubEnv('VITE_API_BASE_URL', '/api')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   it('does not send an unauthenticated request when Clerk is offline', async () => {

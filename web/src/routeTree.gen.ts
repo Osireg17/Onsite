@@ -11,10 +11,13 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ProblemsRouteImport } from './routes/problems'
+import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ProblemsIndexRouteImport } from './routes/problems.index'
 import { Route as ProblemsIdRouteImport } from './routes/problems.$id'
+import { Route as ProfileIndexRouteImport } from './routes/profile.index'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
+import { Route as ProfileAccountSplatRouteImport } from './routes/profile.account.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -24,6 +27,11 @@ const IndexRoute = IndexRouteImport.update({
 const ProblemsRoute = ProblemsRouteImport.update({
   id: '/problems',
   path: '/problems',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProblemsIndexRoute = ProblemsIndexRouteImport.update({
@@ -36,6 +44,11 @@ const ProblemsIdRoute = ProblemsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ProblemsRoute,
 } as any)
+const ProfileIndexRoute = ProfileIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ProfileRoute,
+} as any)
 const SignInSplatRoute = SignInSplatRouteImport.update({
   id: '/sign-in/$',
   path: '/sign-in/$',
@@ -46,14 +59,22 @@ const SignUpSplatRoute = SignUpSplatRouteImport.update({
   path: '/sign-up/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfileAccountSplatRoute = ProfileAccountSplatRouteImport.update({
+  id: '/account/$',
+  path: '/account/$',
+  getParentRoute: () => ProfileRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/problems': typeof ProblemsRouteWithChildren
+  '/profile': typeof ProfileRouteWithChildren
   '/problems/$id': typeof ProblemsIdRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/problems/': typeof ProblemsIndexRoute
+  '/profile/': typeof ProfileIndexRoute
+  '/profile/account/$': typeof ProfileAccountSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -61,40 +82,59 @@ export interface FileRoutesByTo {
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/problems': typeof ProblemsIndexRoute
+  '/profile': typeof ProfileIndexRoute
+  '/profile/account/$': typeof ProfileAccountSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/problems': typeof ProblemsRouteWithChildren
+  '/profile': typeof ProfileRouteWithChildren
   '/problems/$id': typeof ProblemsIdRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/problems/': typeof ProblemsIndexRoute
+  '/profile/': typeof ProfileIndexRoute
+  '/profile/account/$': typeof ProfileAccountSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/problems'
+    | '/profile'
     | '/problems/$id'
     | '/sign-in/$'
     | '/sign-up/$'
     | '/problems/'
+    | '/profile/'
+    | '/profile/account/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/problems/$id' | '/sign-in/$' | '/sign-up/$' | '/problems'
+  to:
+    | '/'
+    | '/problems/$id'
+    | '/sign-in/$'
+    | '/sign-up/$'
+    | '/problems'
+    | '/profile'
+    | '/profile/account/$'
   id:
     | '__root__'
     | '/'
     | '/problems'
+    | '/profile'
     | '/problems/$id'
     | '/sign-in/$'
     | '/sign-up/$'
     | '/problems/'
+    | '/profile/'
+    | '/profile/account/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ProblemsRoute: typeof ProblemsRouteWithChildren
+  ProfileRoute: typeof ProfileRouteWithChildren
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
 }
@@ -115,6 +155,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProblemsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/problems/': {
       id: '/problems/'
       path: '/'
@@ -129,6 +176,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProblemsIdRouteImport
       parentRoute: typeof ProblemsRoute
     }
+    '/profile/': {
+      id: '/profile/'
+      path: '/'
+      fullPath: '/profile/'
+      preLoaderRoute: typeof ProfileIndexRouteImport
+      parentRoute: typeof ProfileRoute
+    }
     '/sign-in/$': {
       id: '/sign-in/$'
       path: '/sign-in/$'
@@ -142,6 +196,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/sign-up/$'
       preLoaderRoute: typeof SignUpSplatRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/profile/account/$': {
+      id: '/profile/account/$'
+      path: '/account/$'
+      fullPath: '/profile/account/$'
+      preLoaderRoute: typeof ProfileAccountSplatRouteImport
+      parentRoute: typeof ProfileRoute
     }
   }
 }
@@ -160,9 +221,23 @@ const ProblemsRouteWithChildren = ProblemsRoute._addFileChildren(
   ProblemsRouteChildren,
 )
 
+interface ProfileRouteChildren {
+  ProfileIndexRoute: typeof ProfileIndexRoute
+  ProfileAccountSplatRoute: typeof ProfileAccountSplatRoute
+}
+
+const ProfileRouteChildren: ProfileRouteChildren = {
+  ProfileIndexRoute: ProfileIndexRoute,
+  ProfileAccountSplatRoute: ProfileAccountSplatRoute,
+}
+
+const ProfileRouteWithChildren =
+  ProfileRoute._addFileChildren(ProfileRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ProblemsRoute: ProblemsRouteWithChildren,
+  ProfileRoute: ProfileRouteWithChildren,
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
 }

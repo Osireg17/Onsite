@@ -3,7 +3,7 @@ import {
   createMemoryHistory,
   createRouter,
 } from '@tanstack/react-router'
-import { ClerkProvider } from '@clerk/clerk-react'
+import { ClerkProvider } from '@clerk/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,10 +20,10 @@ vi.mock('@/lib/queries/problems', async (importOriginal) => ({
   useProblems: mockUseProblems,
 }))
 
-vi.mock('@clerk/clerk-react', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@clerk/clerk-react')>()),
-  SignedIn: ({ children }: { children: React.ReactNode }) => children,
-  SignedOut: () => null,
+vi.mock('@clerk/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@clerk/react')>()),
+  Show: ({ children, when }: { children: React.ReactNode; when: string }) =>
+    when === 'signed-in' ? children : null,
   RedirectToSignIn: () => null,
   UserButton: () => <button type="button">Account</button>,
 }))

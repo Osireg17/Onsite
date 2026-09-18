@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react'
 import { renderWithRouter } from '@/test-utils'
 import { Nav } from './Nav'
 
-// Clerk's <SignedIn>/<SignedOut> only render once the Clerk client has
+// Clerk's <Show> only renders auth-gated content once the Clerk client has
 // loaded, which never happens against test-utils' fake publishable key (no
 // real Clerk backend to talk to) — so unit tests mock the module directly
 // rather than relying on a real ClerkProvider to resolve auth state.
@@ -11,13 +11,27 @@ const { mockSignedIn } = vi.hoisted(() => ({
   mockSignedIn: { current: false },
 }))
 
-vi.mock('@clerk/clerk-react', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@clerk/clerk-react')>()),
-  SignedIn: ({ children }: { children: React.ReactNode }) =>
-    mockSignedIn.current ? children : null,
-  SignedOut: ({ children }: { children: React.ReactNode }) =>
-    mockSignedIn.current ? null : children,
-  UserButton: () => <button type="button">Account</button>,
+vi.mock('@clerk/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@clerk/react')>()),
+  Show: ({ children, when }: { children: React.ReactNode; when: string }) =>
+    when === (mockSignedIn.current ? 'signed-in' : 'signed-out')
+      ? children
+      : null,
+  UserButton: ({
+    userProfileMode,
+    userProfileUrl,
+  }: {
+    userProfileMode?: string
+    userProfileUrl?: string
+  }) => (
+    <button
+      type="button"
+      data-profile-mode={userProfileMode}
+      data-profile-url={userProfileUrl}
+    >
+      Account
+    </button>
+  ),
 }))
 
 describe('Nav', () => {
@@ -58,12 +72,14 @@ describe('Nav', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('renders the user button and a link to problems', async () => {
+    it('routes the user button and renders a link to problems', async () => {
       mockSignedIn.current = true
       await renderWithRouter(<Nav />)
-      expect(
-        screen.getAllByRole('button', { name: 'Account' })[0],
-      ).toBeInTheDocument()
+      const accountButton = screen.getAllByRole('button', {
+        name: 'Account',
+      })[0]
+      expect(accountButton).toHaveAttribute('data-profile-mode', 'navigation')
+      expect(accountButton).toHaveAttribute('data-profile-url', '/profile')
       expect(
         screen.getAllByRole('link', { name: 'Problems' })[0],
       ).toBeInTheDocument()

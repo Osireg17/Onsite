@@ -1,4 +1,5 @@
 import { setupClerkTestingToken } from '@clerk/testing/cypress'
+import { completeTestSignInSecondFactor } from '../../src/lib/clerk-test-auth'
 
 /**
  * Shared sign-in for the e2e suite.
@@ -8,7 +9,7 @@ import { setupClerkTestingToken } from '@clerk/testing/cypress'
  * "Multi-factor is not supported" — and this instance requires MFA. With MFA
  * on, cy.clerkSignIn stops at `needs_second_factor` WITHOUT throwing and never
  * sets a session, so the failure lands far from its cause: the app renders
- * <SignedOut/>, RedirectToSignIn navigates to the hosted Account Portal, and
+ * <Show when="signed-out">, RedirectToSignIn navigates to the hosted Account Portal, and
  * the failing assertion is an API request that never happened on a protected
  * route.
  *
@@ -30,12 +31,6 @@ interface TestCredentials {
 
 /** Fixed verification code that every Clerk test identifier accepts. */
 const TEST_VERIFICATION_CODE = '424242'
-
-type SecondFactor = {
-  strategy: string
-  emailAddressId?: string
-  phoneNumberId?: string
-}
 
 /**
  * Signs in the shared test user and activates the session.
@@ -72,29 +67,10 @@ export function signInTestUser(): void {
         password: creds.test_password,
       })
 
-      if (signIn.status === 'needs_second_factor') {
-        const factors = (signIn.supportedSecondFactors ?? []) as SecondFactor[]
-        const factor = factors.find(
-          (f) => f.strategy === 'email_code' || f.strategy === 'phone_code',
-        )
-
-        if (!factor) {
-          throw new Error(
-            'Clerk requires a second factor, but none of the supported ones ' +
-              `(email_code, phone_code) are available: ${JSON.stringify(factors)}`,
-          )
-        }
-
-        await signIn.prepareSecondFactor(
-          factor.strategy === 'email_code'
-            ? { strategy: 'email_code', emailAddressId: factor.emailAddressId! }
-            : { strategy: 'phone_code', phoneNumberId: factor.phoneNumberId! },
-        )
-        signIn = await signIn.attemptSecondFactor({
-          strategy: factor.strategy as 'email_code' | 'phone_code',
-          code: TEST_VERIFICATION_CODE,
-        })
-      }
+      signIn = await completeTestSignInSecondFactor(
+        signIn,
+        TEST_VERIFICATION_CODE,
+      )
 
       if (signIn.status !== 'complete') {
         throw new Error(

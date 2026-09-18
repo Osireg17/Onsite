@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
-import { SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react'
+import { RedirectToSignIn, Show } from '@clerk/react'
 
 export const Route = createFileRoute('/problems')({
   component: ProblemsLayout,
@@ -8,12 +8,12 @@ export const Route = createFileRoute('/problems')({
 function ProblemsLayout() {
   return (
     <>
-      <SignedIn>
+      <Show when="signed-in">
         <Outlet />
-      </SignedIn>
-      <SignedOut>
+      </Show>
+      <Show when="signed-out">
         <RedirectToSignIn />
-      </SignedOut>
+      </Show>
     </>
   )
 }

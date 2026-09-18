@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/problems"
@@ -73,6 +74,24 @@ func TestFakeBucket_UploadAndGetObjectRoundTrip(t *testing.T) {
 	}
 	if string(got) != "hello" {
 		t.Fatalf("expected %q, got %q", "hello", got)
+	}
+}
+
+func TestSubmissionGradeContext_AddsDeadlineToBackgroundContext(t *testing.T) {
+	ctx, cancel := submissionGradeContext(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		t.Fatal("expected a grading deadline")
+	}
+	if remaining := time.Until(deadline); remaining <= 0 || remaining > 20*time.Millisecond {
+		t.Fatalf("expected a deadline within the requested timeout, remaining %s", remaining)
+	}
+
+	<-ctx.Done()
+	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		t.Fatalf("expected deadline exceeded, got %v", ctx.Err())
 	}
 }
 

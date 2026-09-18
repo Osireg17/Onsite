@@ -18,6 +18,10 @@ const SUBMISSION_ERROR_FALLBACK =
 const SUBMISSION_ERROR_MAX_LENGTH = 160
 
 function getSubmissionErrorDescription(error: unknown): string {
+  if (error instanceof ApiError && error.status === 502) {
+    return 'Tests took too long to run. Please run them again.'
+  }
+
   if (
     !(error instanceof ApiError) ||
     error.status < 400 ||

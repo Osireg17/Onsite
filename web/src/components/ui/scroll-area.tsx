@@ -7,6 +7,7 @@ function ScrollArea({
   className,
   children,
   viewportProps,
+  scrollbars = 'vertical',
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   /**
@@ -22,6 +23,8 @@ function ScrollArea({
     // permits those on JSX attributes, not in a plain object literal.
     'data-testid'?: string
   }
+  /** Which scrollbars to render. Defaults to vertical only. */
+  scrollbars?: 'vertical' | 'horizontal' | 'both'
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -39,7 +42,8 @@ function ScrollArea({
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
-      <ScrollBar />
+      {scrollbars !== 'horizontal' && <ScrollBar orientation="vertical" />}
+      {scrollbars !== 'vertical' && <ScrollBar orientation="horizontal" />}
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   )

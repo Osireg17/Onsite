@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import type { ProblemFile } from '@/lib/types'
 import type { EditorSettings } from '@/hooks/useEditorSettings'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { SettingsPopover } from './SettingsPopover'
 
 // `monaco-editor` is only a peer of @monaco-editor/react and is not installed,
@@ -72,33 +73,35 @@ export function EditorPanel({
           </button>
         )}
 
-        <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
-          {editorFiles.map((file) => {
-            const isActive = activeFile === file.path
-            const label = file.path.split('/').pop() ?? file.path
-            return (
-              <button
-                key={file.path}
-                type="button"
-                title={file.path}
-                onClick={() => onFileSelect(file.path)}
-                className={cn(
-                  'flex shrink-0 items-center gap-2 border-r px-4 py-2.5 text-xs font-mono transition-colors',
-                  isActive
-                    ? 'border-b-2 border-b-primary bg-background font-medium text-foreground'
-                    : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
-                )}
-              >
-                <span>{label}</span>
-                {file.role === 'test' && (
-                  <span className="text-[10px] text-amber-500 opacity-70">
-                    read-only
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
+        <ScrollArea scrollbars="horizontal" className="min-w-0 flex-1">
+          <div className="flex items-center">
+            {editorFiles.map((file) => {
+              const isActive = activeFile === file.path
+              const label = file.path.split('/').pop() ?? file.path
+              return (
+                <button
+                  key={file.path}
+                  type="button"
+                  title={file.path}
+                  onClick={() => onFileSelect(file.path)}
+                  className={cn(
+                    'flex shrink-0 items-center gap-2 border-r px-4 py-2.5 text-xs font-mono transition-colors',
+                    isActive
+                      ? 'border-b-2 border-b-primary bg-background font-medium text-foreground'
+                      : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                  )}
+                >
+                  <span>{label}</span>
+                  {file.role === 'test' && (
+                    <span className="text-[10px] text-amber-500 opacity-70">
+                      read-only
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </ScrollArea>
 
         <SettingsPopover settings={settings} onChange={onSettingsChange} />
 

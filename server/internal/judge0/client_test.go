@@ -135,15 +135,37 @@ func TestClient_Run_ReturnsCtxErrorOnTimeout(t *testing.T) {
 		writeJSON(t, w, submissionResponseFixture(statusProcessing, "Processing", nil, nil, nil))
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
+	started := time.Now()
 	_, err := client.Run(ctx, RunRequest{LanguageID: testLanguageID, SourceCode: "print(1)"}, Limits{CPUTimeSeconds: 5, MemoryKB: 128000})
+	elapsed := time.Since(started)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 	if !strings.Contains(err.Error(), context.DeadlineExceeded.Error()) {
 		t.Fatalf("expected a deadline-exceeded error, got: %v", err)
+	}
+	if elapsed > 300*time.Millisecond {
+		t.Fatalf("expected Run to stop promptly when its context expires, took %s", elapsed)
+	}
+}
+
+func TestClient_PollDelay_UsesCappedExponentialBackoff(t *testing.T) {
+	client := NewClient("https://judge0.example", "test-api-key")
+
+	for attempt, want := range map[int]time.Duration{
+		1: 500 * time.Millisecond,
+		2: time.Second,
+		3: 2 * time.Second,
+		4: 4 * time.Second,
+		5: 5 * time.Second,
+		6: 5 * time.Second,
+	} {
+		if got := client.pollDelay(attempt); got != want {
+			t.Errorf("attempt %d: expected delay %s, got %s", attempt, want, got)
+		}
 	}
 }
 

@@ -304,6 +304,47 @@ describe('problem workspace layout', () => {
     expect(screen.queryByText(internalDetail)).not.toBeInTheDocument()
   })
 
+  it('shows retry guidance and restores Run Tests after a grading timeout', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(new ApiError(502, 'tests took too long to run'))
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(
+      await screen.findByText(
+        'Tests took too long to run. Please run them again.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run Tests' })).toBeEnabled()
+    expect(
+      screen.queryByText('grading service unavailable, please resubmit'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps generic retry copy for a non-timeout grading 502', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(
+        new ApiError(502, 'grading service unavailable, please resubmit'),
+      )
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(
+      await screen.findByText(
+        "We couldn't submit your code. Please try again.",
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('grading service unavailable, please resubmit'),
+    ).not.toBeInTheDocument()
+  })
+
   it('shows fallback detail when an unknown submission error occurs', async () => {
     mockMutate.mockImplementation((_vars, opts) => {
       opts.onError(new TypeError('Failed to fetch'))

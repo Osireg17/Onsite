@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 import type { SubmissionResult, TestCaseResult } from '@/lib/types'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Spinner } from '@/components/ui/spinner'
 import {
   Accordion,
   AccordionContent,
@@ -16,8 +17,12 @@ interface ResultsPanelProps {
 export function ResultsPanel({ result, isSubmitting }: ResultsPanelProps) {
   if (isSubmitting) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <span className="text-sm text-muted-foreground">Running tests…</span>
+      <div
+        className="flex h-full items-center justify-center gap-2 text-muted-foreground"
+        role="status"
+      >
+        <Spinner aria-hidden="true" role="presentation" />
+        <span className="text-sm">Running tests…</span>
       </div>
     )
   }

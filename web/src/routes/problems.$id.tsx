@@ -5,6 +5,7 @@ import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import type { SidebarView } from '@/components/workspace/Sidebar'
 import { ErrorState } from '@/components/states/ErrorState'
 import { toast } from '@/components/ui/toast'
+import { Spinner } from '@/components/ui/spinner'
 import { ApiError } from '@/lib/api'
 import type { ProblemDetail, UUID, SubmissionResult } from '@/lib/types'
 
@@ -51,10 +52,14 @@ function WorkspacePage() {
 
   if (isPending) {
     return (
-      <div className="flex h-full items-center justify-center" role="status">
-        <span className="text-sm text-muted-foreground">
-          Loading workspace…
-        </span>
+      <div
+        className="flex h-full items-center justify-center gap-2 text-muted-foreground"
+        role="status"
+      >
+        {/* The wrapper is the live region; the icon is decorative so the
+            announcement is "Loading workspace…" and not "Loading loading". */}
+        <Spinner aria-hidden="true" role="presentation" />
+        <span className="text-sm">Loading workspace…</span>
       </div>
     )
   }

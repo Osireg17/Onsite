@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Spinner } from '@/components/ui/spinner'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   Pagination,
@@ -82,10 +83,11 @@ export function ProblemBrowse({
   if (isInitialLoading) {
     return (
       <div
-        className="flex min-h-64 items-center justify-center p-8"
+        className="flex min-h-64 items-center justify-center gap-2 p-8 text-muted-foreground"
         role="status"
       >
-        <span className="text-sm text-muted-foreground">Loading problems…</span>
+        <Spinner aria-hidden="true" role="presentation" />
+        <span className="text-sm">Loading problems…</span>
       </div>
     )
   }

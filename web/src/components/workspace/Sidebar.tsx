@@ -8,7 +8,6 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FileExplorer } from './FileExplorer'
 
-
 export type SidebarView = 'problem' | 'explorer'
 
 const VIEW_LABELS: Record<SidebarView, string> = {

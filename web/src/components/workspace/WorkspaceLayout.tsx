@@ -7,11 +7,9 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from '@/components/ui/resizable'
-import { Sidebar } from './Sidebar'
+import { Sidebar, type SidebarView } from './Sidebar'
 import { EditorPanel } from './EditorPanel'
 import { ResultsDrawer } from './ResultsDrawer'
-
-type SidebarView = 'problem' | 'explorer'
 
 interface WorkspaceLayoutProps {
   files: ProblemFile[]

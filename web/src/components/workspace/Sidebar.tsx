@@ -1,11 +1,26 @@
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { ChevronLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProblemFile } from '@/lib/types'
+import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FileExplorer } from './FileExplorer'
 
-type SidebarView = 'problem' | 'explorer'
+/**
+ * Which pane the sidebar is showing.
+ *
+ * Exported as the single definition — WorkspaceLayout and the workspace route
+ * import it rather than redeclaring the union, so adding a pane is one edit
+ * and a type error everywhere it isn't yet handled.
+ */
+export type SidebarView = 'problem' | 'explorer'
+
+const VIEW_LABELS: Record<SidebarView, string> = {
+  problem: 'Problem',
+  explorer: 'Files',
+}
 
 interface SidebarProps {
   view: SidebarView
@@ -28,40 +43,43 @@ export function Sidebar({
   onToggleCollapse,
 }: SidebarProps) {
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-muted/20">
-      {/* Tab bar */}
+    <Tabs
+      value={view}
+      onValueChange={(value) => onViewChange(value as SidebarView)}
+      className="flex h-full min-h-0 flex-col gap-0 overflow-hidden bg-muted/20"
+    >
       <div className="flex shrink-0 items-center border-b bg-background/60">
-        {(['problem', 'explorer'] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            onClick={() => onViewChange(v)}
-            className={cn(
-              'flex-1 py-2.5 text-xs font-medium capitalize transition-colors',
-              view === v
-                ? 'border-b-2 border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {v === 'problem' ? 'Problem' : 'Files'}
-          </button>
-        ))}
-        {/* Collapse sidebar */}
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="Collapse sidebar"
-          className="px-2 py-2.5 text-muted-foreground hover:text-foreground transition-colors"
+        <TabsList
+          variant="line"
+          className="h-9 flex-1 justify-start rounded-none bg-transparent p-0"
         >
-          ‹
-        </button>
+          {(Object.keys(VIEW_LABELS) as SidebarView[]).map((value) => (
+            <TabsTrigger key={value} value={value} className="text-xs">
+              {VIEW_LABELS[value]}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          title="Collapse sidebar"
+          onClick={onToggleCollapse}
+          className="size-9 shrink-0 rounded-none text-muted-foreground"
+        >
+          <ChevronLeft />
+        </Button>
       </div>
 
-      <ScrollArea
-        className="min-h-0 flex-1"
-        viewportProps={{ 'data-testid': 'problem-pane' }}
+      <TabsContent
+        value="problem"
+        className="min-h-0 flex-1 overflow-hidden text-inherit"
       >
-        {view === 'problem' ? (
+        <ScrollArea
+          className="h-full"
+          viewportProps={{ 'data-testid': 'problem-pane' }}
+        >
           <div
             className={cn(
               'prose prose-sm dark:prose-invert max-w-none px-4 py-4',
@@ -82,14 +100,21 @@ export function Sidebar({
               {specContent}
             </ReactMarkdown>
           </div>
-        ) : (
+        </ScrollArea>
+      </TabsContent>
+
+      <TabsContent
+        value="explorer"
+        className="min-h-0 flex-1 overflow-hidden text-inherit"
+      >
+        <ScrollArea className="h-full">
           <FileExplorer
             files={files}
             activeFile={activeFile}
             onFileSelect={onFileSelect}
           />
-        )}
-      </ScrollArea>
-    </div>
+        </ScrollArea>
+      </TabsContent>
+    </Tabs>
   )
 }

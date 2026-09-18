@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useProblem, useSubmitCode } from '@/lib/queries/problems'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
+import type { SidebarView } from '@/components/workspace/Sidebar'
 import { ErrorState } from '@/components/states/ErrorState'
 import { toast } from '@/components/ui/toast'
 import { ApiError } from '@/lib/api'
@@ -72,9 +73,7 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   const [activeFile, setActiveFile] = useState<string>(
     () => problem.files.find((file) => file.role === 'starter')?.path ?? '',
   )
-  const [sidebarView, setSidebarView] = useState<'problem' | 'explorer'>(
-    'problem',
-  )
+  const [sidebarView, setSidebarView] = useState<SidebarView>('problem')
   const [submissionResult, setSubmissionResult] =
     useState<SubmissionResult | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)

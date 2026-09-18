@@ -169,10 +169,10 @@ describe('problem workspace layout', () => {
     expect(screen.queryByText('Submission failed')).not.toBeInTheDocument()
   })
 
-  it('shows server detail when the submission request fails', async () => {
+  it('shows sanitized client-error detail when the submission request fails', async () => {
     mockMutate.mockImplementation((_vars, opts) => {
       opts.onError(
-        new ApiError(502, 'grading service unavailable, please resubmit\n'),
+        new ApiError(400, '  invalid   candidate file\nstack detail'),
       )
       opts.onSettled()
     })
@@ -181,9 +181,41 @@ describe('problem workspace layout', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
 
     expect(await screen.findByText('Submission failed')).toBeInTheDocument()
+    expect(screen.getByText('invalid candidate file')).toBeInTheDocument()
+    expect(screen.queryByText('stack detail')).not.toBeInTheDocument()
+  })
+
+  it('caps oversized client-error detail', async () => {
+    const oversizedMessage = 'x'.repeat(200)
+    const cappedMessage = `${'x'.repeat(159)}…`
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(new ApiError(400, oversizedMessage))
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(await screen.findByText(cappedMessage)).toBeInTheDocument()
+    expect(screen.queryByText(oversizedMessage)).not.toBeInTheDocument()
+  })
+
+  it('does not expose server-error detail', async () => {
+    const internalDetail = `database credentials: ${'secret'.repeat(100)}`
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(new ApiError(500, internalDetail))
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
     expect(
-      screen.getByText('grading service unavailable, please resubmit'),
+      await screen.findByText(
+        "We couldn't submit your code. Please try again.",
+      ),
     ).toBeInTheDocument()
+    expect(screen.queryByText(internalDetail)).not.toBeInTheDocument()
   })
 
   it('shows fallback detail when an unknown submission error occurs', async () => {

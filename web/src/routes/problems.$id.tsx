@@ -9,6 +9,34 @@ import type { ProblemDetail, UUID, SubmissionResult } from '@/lib/types'
 
 const SUBMISSION_ERROR_FALLBACK =
   "We couldn't submit your code. Please try again."
+const SUBMISSION_ERROR_MAX_LENGTH = 160
+
+function getSubmissionErrorDescription(error: unknown): string {
+  if (
+    !(error instanceof ApiError) ||
+    error.status < 400 ||
+    error.status >= 500
+  ) {
+    return SUBMISSION_ERROR_FALLBACK
+  }
+
+  const firstLine = error.message.split(/\r?\n/, 1)[0]
+  const message = firstLine.replace(/\s+/g, ' ').trim()
+
+  if (!message || message.startsWith('<')) {
+    return SUBMISSION_ERROR_FALLBACK
+  }
+
+  const characters = Array.from(message)
+  if (characters.length <= SUBMISSION_ERROR_MAX_LENGTH) {
+    return message
+  }
+
+  return `${characters
+    .slice(0, SUBMISSION_ERROR_MAX_LENGTH - 1)
+    .join('')
+    .trimEnd()}…`
+}
 
 export const Route = createFileRoute('/problems/$id')({
   component: WorkspacePage,
@@ -77,15 +105,11 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
         onSuccess: (result) => setSubmissionResult(result),
         onError: (error) => {
           setSubmissionResult(null)
-          const description =
-            error instanceof ApiError
-              ? error.message.trim() || SUBMISSION_ERROR_FALLBACK
-              : SUBMISSION_ERROR_FALLBACK
 
           toast.add({
             type: 'error',
             title: 'Submission failed',
-            description,
+            description: getSubmissionErrorDescription(error),
           })
         },
         onSettled: () => setIsSubmitting(false),

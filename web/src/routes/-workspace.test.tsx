@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
+import { ApiError } from '@/lib/api'
 import type { ProblemFile, SubmissionResult } from '@/lib/types'
 
 const TEST_CLERK_PUBLISHABLE_KEY = 'pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk'
@@ -76,6 +77,21 @@ function makeResult(): SubmissionResult {
   }
 }
 
+function makePassingResult(): SubmissionResult {
+  return {
+    ...makeResult(),
+    passed: true,
+    cases: [
+      {
+        test_id: 'tests/test_inventory.py::test_x',
+        path: 'tests/test_inventory.py',
+        name: 'test_reserve_rejects_unknown_sku',
+        passed: true,
+      },
+    ],
+  }
+}
+
 async function renderRoute(initialEntry: string) {
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
   const router = createRouter({ routeTree, history, scrollRestoration: false })
@@ -122,6 +138,67 @@ describe('problem workspace layout', () => {
 
     expect(drawerToggle()).toHaveAttribute('aria-expanded', 'true')
     expect(mockMutate).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Submission failed')).not.toBeInTheDocument()
+  })
+
+  it('does not show a toast when a completed submission passes', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onSuccess(makePassingResult())
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(screen.getAllByText('All 1 tests passed')).toHaveLength(2)
+    expect(screen.queryByText('Submission failed')).not.toBeInTheDocument()
+  })
+
+  it('does not show a toast when a completed submission fails tests', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onSuccess(makeResult())
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(
+      screen.getByText('test_reserve_rejects_unknown_sku'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Submission failed')).not.toBeInTheDocument()
+  })
+
+  it('shows server detail when the submission request fails', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(
+        new ApiError(502, 'grading service unavailable, please resubmit\n'),
+      )
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(await screen.findByText('Submission failed')).toBeInTheDocument()
+    expect(
+      screen.getByText('grading service unavailable, please resubmit'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows fallback detail when an unknown submission error occurs', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(new TypeError('Failed to fetch'))
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(await screen.findByText('Submission failed')).toBeInTheDocument()
+    expect(
+      screen.getByText("We couldn't submit your code. Please try again."),
+    ).toBeInTheDocument()
   })
 
   it('lets the candidate collapse the drawer again after a run', async () => {

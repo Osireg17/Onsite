@@ -3,7 +3,12 @@ import { useState } from 'react'
 import { useProblem, useSubmitCode } from '@/lib/queries/problems'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import { ErrorState } from '@/components/states/ErrorState'
+import { toast } from '@/components/ui/toast'
+import { ApiError } from '@/lib/api'
 import type { ProblemDetail, UUID, SubmissionResult } from '@/lib/types'
+
+const SUBMISSION_ERROR_FALLBACK =
+  "We couldn't submit your code. Please try again."
 
 export const Route = createFileRoute('/problems/$id')({
   component: WorkspacePage,
@@ -70,7 +75,19 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
       { problem_id: problem.id, files },
       {
         onSuccess: (result) => setSubmissionResult(result),
-        onError: () => setSubmissionResult(null),
+        onError: (error) => {
+          setSubmissionResult(null)
+          const description =
+            error instanceof ApiError
+              ? error.message.trim() || SUBMISSION_ERROR_FALLBACK
+              : SUBMISSION_ERROR_FALLBACK
+
+          toast.add({
+            type: 'error',
+            title: 'Submission failed',
+            description,
+          })
+        },
         onSettled: () => setIsSubmitting(false),
       },
     )

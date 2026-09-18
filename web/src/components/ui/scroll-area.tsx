@@ -6,8 +6,23 @@ import { cn } from '@/lib/utils'
 function ScrollArea({
   className,
   children,
+  viewportProps,
   ...props
-}: ScrollAreaPrimitive.Root.Props) {
+}: ScrollAreaPrimitive.Root.Props & {
+  /**
+   * Forwarded to the Viewport rather than the Root.
+   *
+   * The Root is only a positioning context — the Viewport is the element
+   * that actually scrolls. Anything that needs to read or set scrollTop
+   * (tests, scroll-into-view, sticky logic) has to target the Viewport, so
+   * identifiers like data-testid belong here and not on the Root.
+   */
+  viewportProps?: ScrollAreaPrimitive.Viewport.Props & {
+    // Base UI's props type doesn't declare data-* attributes; TypeScript only
+    // permits those on JSX attributes, not in a plain object literal.
+    'data-testid'?: string
+  }
+}) {
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
@@ -16,7 +31,11 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1"
+        {...viewportProps}
+        className={cn(
+          'size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1',
+          viewportProps?.className,
+        )}
       >
         {children}
       </ScrollAreaPrimitive.Viewport>

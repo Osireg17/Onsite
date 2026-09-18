@@ -15,3 +15,11 @@ class ResizeObserverStub implements ResizeObserver {
   disconnect() {}
 }
 globalThis.ResizeObserver = ResizeObserverStub
+
+// jsdom doesn't implement the Web Animations API. Base UI's ScrollArea
+// viewport calls getAnimations() on a timer to settle scrollbar transitions,
+// which throws outside any test's call stack and surfaces as an unhandled
+// error rather than a failure.
+if (!Element.prototype.getAnimations) {
+  Element.prototype.getAnimations = () => []
+}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import type { SubmissionResult, TestCaseResult } from '@/lib/types'
+import { ScrollArea } from '@/components/ui/scroll-area'
 
 interface ResultsPanelProps {
   result: SubmissionResult | null
@@ -44,11 +45,13 @@ export function ResultsPanel({ result, isSubmitting }: ResultsPanelProps) {
       </div>
 
       {/* Per-test rows */}
-      <ul className="min-h-0 flex-1 overflow-y-auto divide-y">
-        {result.cases.map((c) => (
-          <TestRow key={c.test_id} testCase={c} />
-        ))}
-      </ul>
+      <ScrollArea className="min-h-0 flex-1">
+        <ul className="divide-y">
+          {result.cases.map((c) => (
+            <TestRow key={c.test_id} testCase={c} />
+          ))}
+        </ul>
+      </ScrollArea>
     </div>
   )
 }

@@ -2,6 +2,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import type { ProblemFile } from '@/lib/types'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { FileExplorer } from './FileExplorer'
 
 type SidebarView = 'problem' | 'explorer'
@@ -56,9 +57,9 @@ export function Sidebar({
         </button>
       </div>
 
-      <div
-        data-testid="problem-pane"
-        className="min-h-0 flex-1 overflow-y-auto"
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportProps={{ 'data-testid': 'problem-pane' }}
       >
         {view === 'problem' ? (
           <div
@@ -88,7 +89,7 @@ export function Sidebar({
             onFileSelect={onFileSelect}
           />
         )}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

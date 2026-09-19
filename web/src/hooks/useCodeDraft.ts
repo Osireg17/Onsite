@@ -11,7 +11,9 @@ function draftKey(userId: string, problemId: string): string {
 }
 
 function starterPaths(files: ProblemFile[]): string[] {
-  return files.filter((file) => file.role === 'starter').map((file) => file.path)
+  return files
+    .filter((file) => file.role === 'starter')
+    .map((file) => file.path)
 }
 
 // Only starter files are persisted — test/spec files are authoritative on the
@@ -132,7 +134,8 @@ export function useCodeDraft({
   fileContents,
 }: UseCodeDraftArgs): { clearForPass: () => void } {
   const isDirty = files.some(
-    (file) => file.role === 'starter' && fileContents[file.path] !== file.content,
+    (file) =>
+      file.role === 'starter' && fileContents[file.path] !== file.content,
   )
 
   // Set true after a pass; reset the moment the candidate edits again. While

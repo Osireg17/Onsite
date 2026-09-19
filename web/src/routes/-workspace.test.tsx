@@ -475,7 +475,9 @@ describe('problem workspace layout', () => {
     cleanup()
 
     await renderRoute('/problems/problem-1')
-    const restored = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
+    const restored = (await screen.findByTestId(
+      'monaco',
+    )) as HTMLTextAreaElement
     expect(restored.value).toBe(edited)
     expect(restored.value).not.toBe(STARTER)
   })
@@ -497,7 +499,9 @@ describe('problem workspace layout', () => {
 
     // A later remount must show the starter, not the reverted-away draft.
     await renderRoute('/problems/problem-1')
-    const restored = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
+    const restored = (await screen.findByTestId(
+      'monaco',
+    )) as HTMLTextAreaElement
     expect(restored.value).toBe(STARTER)
   })
 
@@ -543,7 +547,9 @@ describe('problem workspace layout', () => {
     cleanup()
 
     await renderRoute('/problems/problem-1')
-    const restored = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
+    const restored = (await screen.findByTestId(
+      'monaco',
+    )) as HTMLTextAreaElement
     expect(restored.value).toBe(STARTER)
   })
 })

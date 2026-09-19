@@ -70,6 +70,9 @@ func CreateSubmissionHandler(creator submissionCreator) func(context.Context, *C
 				return nil, huma.Error404NotFound("problem not found")
 			case errors.Is(err, submissions.ErrInvalidFile):
 				return nil, huma.Error400BadRequest(err.Error())
+			case errors.Is(err, submissions.ErrGradingTimedOut):
+				zap.L().Error("grading timed out", zap.Error(err))
+				return nil, huma.Error502BadGateway("tests took too long to run")
 			case errors.Is(err, submissions.ErrGradingUnavailable):
 				zap.L().Error("grading unavailable", zap.Error(err))
 				return nil, huma.Error502BadGateway("grading service unavailable, please resubmit")

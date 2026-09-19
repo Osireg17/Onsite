@@ -115,6 +115,22 @@ func TestRunTestsHandler_422OnMissingRequiredFields(t *testing.T) {
 	}
 }
 
+// ErrGradingTimedOut unwraps to ErrGradingUnavailable, so a status-code-only
+// assertion cannot tell the two apart. Pin the message to keep the timeout
+// case ahead of the generic one in the switch.
+func TestRunTestsHandler_502OnGradingTimeout(t *testing.T) {
+	api := newTestAPI(t, Deps{RunTests: stubRunner(nil, submissions.ErrGradingTimedOut)})
+
+	w := api.Post("/runs", validRunBody(uuid.New()))
+
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502, got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "tests took too long to run") {
+		t.Fatalf("expected timeout detail, got %s", w.Body.String())
+	}
+}
+
 func TestRunTestsHandler_ErrorMapping(t *testing.T) {
 	cases := map[string]struct {
 		err  error

@@ -7,6 +7,7 @@ import { ClerkProvider } from '@clerk/react'
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
+import { ThemeProvider } from '@/hooks/useTheme'
 
 const TEST_CLERK_PUBLISHABLE_KEY = 'pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk'
 
@@ -39,9 +40,11 @@ async function renderRoute(initialEntry: string) {
   await router.load()
 
   render(
-    <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
-      <RouterProvider router={router} />
-    </ClerkProvider>,
+    <ThemeProvider>
+      <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
+        <RouterProvider router={router} />
+      </ClerkProvider>
+    </ThemeProvider>,
   )
 }
 

@@ -176,6 +176,19 @@ func TestCreateSubmissionHandler_502OnGradingUnavailable(t *testing.T) {
 	}
 }
 
+func TestCreateSubmissionHandler_502OnGradingTimeout(t *testing.T) {
+	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, submissions.ErrGradingTimedOut)})
+
+	w := api.Post("/submissions", validBody(uuid.New()))
+
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502, got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "tests took too long to run") {
+		t.Fatalf("expected timeout detail, got %s", w.Body.String())
+	}
+}
+
 func TestCreateSubmissionHandler_500OnGenericError(t *testing.T) {
 	api := newTestAPI(t, Deps{CreateSubmission: stubCreator(nil, errors.New("db down"))})
 

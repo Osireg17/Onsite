@@ -2,8 +2,10 @@ import { StrictMode } from 'react'
 import ReactDOM from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { ClerkProvider } from '@clerk/react'
+import { shadcn } from '@clerk/ui/themes'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { routeTree } from './routeTree.gen'
+import { ThemeProvider } from './hooks/useTheme'
 import './index.css'
 
 const router = createRouter({
@@ -31,15 +33,18 @@ const rootElement = document.getElementById('root')!
 if (!rootElement.innerHTML) {
   ReactDOM.createRoot(rootElement).render(
     <StrictMode>
-      <ClerkProvider
-        publishableKey={clerkPublishableKey}
-        routerPush={(to) => router.navigate({ to })}
-        routerReplace={(to) => router.navigate({ to, replace: true })}
-      >
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </ClerkProvider>
+      <ThemeProvider>
+        <ClerkProvider
+          publishableKey={clerkPublishableKey}
+          routerPush={(to) => router.navigate({ to })}
+          routerReplace={(to) => router.navigate({ to, replace: true })}
+          appearance={{ theme: shadcn }}
+        >
+          <QueryClientProvider client={queryClient}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>
+        </ClerkProvider>
+      </ThemeProvider>
     </StrictMode>,
   )
 }

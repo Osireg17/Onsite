@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import type { ProblemFile } from '@/lib/types'
 import type { EditorSettings } from '@/hooks/useEditorSettings'
+import { useTheme } from '@/hooks/useTheme'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { SettingsPopover } from './SettingsPopover'
 
@@ -50,6 +51,8 @@ export function EditorPanel({
   )
   const activeFileMeta = editorFiles.find((f) => f.path === activeFile)
   const isReadOnly = activeFileMeta?.role === 'test'
+
+  const { theme } = useTheme()
 
   const editorRef = useRef<CodeEditor | null>(null)
   const handleMount: OnMount = (e) => {
@@ -173,7 +176,7 @@ export function EditorPanel({
             renderLineHighlight: 'line',
             cursorBlinking: 'smooth',
           }}
-          theme="vs-dark"
+          theme={theme === 'dark' ? 'vs-dark' : 'light'}
         />
       </div>
     </div>

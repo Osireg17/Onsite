@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
+import { ThemeProvider } from '@/hooks/useTheme'
 import { ApiError } from '@/lib/api'
 import type { ProblemFile, SubmissionResult } from '@/lib/types'
 
@@ -103,11 +104,13 @@ async function renderRoute(initialEntry: string) {
   await router.load()
 
   render(
-    <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
-      <QueryClientProvider client={new QueryClient()}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </ClerkProvider>,
+    <ThemeProvider>
+      <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
+        <QueryClientProvider client={new QueryClient()}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ClerkProvider>
+    </ThemeProvider>,
   )
 
   return router
@@ -316,6 +319,65 @@ describe('problem workspace layout', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(internalDetail)).not.toBeInTheDocument()
+  })
+
+  it('shows retry guidance and re-enables both actions after a submit timeout', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(new ApiError(502, 'tests took too long to run'))
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
+
+    expect(
+      await screen.findByText(
+        'Tests took too long to run. Please run them again.',
+      ),
+    ).toBeInTheDocument()
+    // Either action in flight disables both, so a failure has to release both.
+    expect(screen.getByRole('button', { name: 'Run Tests' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled()
+    expect(
+      screen.queryByText('grading service unavailable, please resubmit'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows the same timeout guidance when an ephemeral run times out', async () => {
+    mockRunMutate.mockImplementation((_vars, opts) => {
+      opts.onError(new ApiError(502, 'tests took too long to run'))
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+
+    expect(await screen.findByText('Run failed')).toBeInTheDocument()
+    expect(
+      screen.getByText('Tests took too long to run. Please run them again.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run Tests' })).toBeEnabled()
+  })
+
+  it('keeps generic retry copy for a non-timeout grading 502', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(
+        new ApiError(502, 'grading service unavailable, please resubmit'),
+      )
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
+
+    expect(
+      await screen.findByText(
+        "We couldn't submit your code. Please try again.",
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('grading service unavailable, please resubmit'),
+    ).not.toBeInTheDocument()
   })
 
   it('shows fallback detail when an unknown submission error occurs', async () => {

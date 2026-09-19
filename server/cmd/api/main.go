@@ -129,7 +129,7 @@ func main() {
 		port = "3000"
 	}
 
-	srv := &http.Server{Addr: ":" + port, Handler: r}
+	srv := newServer(":"+port, r)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -148,5 +148,16 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		zap.L().Error("api shutdown error", zap.Error(err))
+	}
+}
+
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		WriteTimeout:      75 * time.Second,
 	}
 }

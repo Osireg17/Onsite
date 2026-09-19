@@ -24,7 +24,10 @@ import (
 // finished handling the submission, successfully or not.
 const statusProcessing = 2
 
-const defaultPollInterval = 500 * time.Millisecond
+const (
+	defaultPollInterval = 500 * time.Millisecond
+	maxPollInterval     = 5 * time.Second
+)
 
 // defaultHTTPTimeout bounds each individual HTTP request (submission create,
 // each poll) so a stalled connection can't block Run forever when the
@@ -137,9 +140,21 @@ func (c *Client) Run(ctx context.Context, req RunRequest, limits Limits) (Result
 				zap.Error(ctx.Err()),
 			)
 			return Result{}, ctx.Err()
-		case <-time.After(c.pollInterval):
+		case <-time.After(c.pollDelay(attempt)):
 		}
 	}
+}
+
+func (c *Client) pollDelay(attempt int) time.Duration {
+	delay := c.pollInterval
+	for attempt > 1 && delay < maxPollInterval {
+		delay *= 2
+		attempt--
+	}
+	if delay > maxPollInterval {
+		return maxPollInterval
+	}
+	return delay
 }
 
 type createSubmissionRequest struct {

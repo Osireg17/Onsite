@@ -1,9 +1,13 @@
-import { Braces, Moon } from 'lucide-react'
+import { Braces, Moon, Sun } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { Show, UserButton } from '@clerk/react'
 import { Button } from '@/components/ui/button'
+import { useTheme } from '@/hooks/useTheme'
 
 export function Nav() {
+  const { theme, toggleTheme } = useTheme()
+  const isDark = theme === 'dark'
+
   return (
     <header className="sticky top-0 z-50 border-b border-border/60 bg-background/95 backdrop-blur">
       <div className="flex items-center justify-between px-6 py-3 sm:px-10">
@@ -24,9 +28,12 @@ export function Nav() {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-pressed={isDark}
             className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
-            <Moon className="size-4" />
+            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
           <Show when="signed-out">
             <Link

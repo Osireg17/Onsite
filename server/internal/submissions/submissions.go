@@ -34,6 +34,7 @@ const language = "python"
 const (
 	submissionCPUTimeSeconds = 10
 	submissionMemoryKB       = 256000
+	submissionGradeTimeout   = 60 * time.Second
 )
 
 // judge0StatusAccepted is Judge0's status id for "the submission ran to
@@ -53,6 +54,10 @@ var (
 	// ErrGradingUnavailable is returned when the Judge0 call itself failed
 	// (network/timeout) rather than the candidate's code failing tests.
 	ErrGradingUnavailable = errors.New("submissions: grading service unavailable")
+	// ErrGradingTimedOut identifies the retryable subset of unavailable
+	// grading calls that exhausted Submit's synchronous deadline. It unwraps
+	// to ErrGradingUnavailable so existing callers retain their 502 mapping.
+	ErrGradingTimedOut = fmt.Errorf("%w: timed out", ErrGradingUnavailable)
 )
 
 // CandidateFile is one file from the request body. It has no Role — a
@@ -396,28 +401,38 @@ func objectKey(problemID, submissionID uuid.UUID, path string) string {
 // candidate files over the canonical starter files, fetches the canonical
 // tests, and grades — everything Submit and Run share, minus persistence.
 //
+// Callers are expected to have put a grading deadline on ctx; every error
+// return passes through gradingDeadlineError so a deadline that fires while
+// reading canonical assets stays retryable rather than looking like a bug.
+//
 // Signals:
 //   - No problem, or no python variant → problems.ErrNotFound.
 //   - A submitted path is not editable for this problem → ErrInvalidFile.
 //   - The Judge0 call itself failed → ErrGradingUnavailable.
+//   - ctx's grading deadline expired → ErrGradingTimedOut.
 //   - Any other failure (bucket read) → wrapped error.
 func gradeFiles(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0Client *judge0.Client, problemID uuid.UUID, files []CandidateFile) (GradeResult, error) {
 	variant, err := problems.GetProblemVariant(ctx, pool, problemID, language)
 	if err != nil {
-		return GradeResult{}, err
+		return GradeResult{}, gradingDeadlineError(err)
 	}
 
 	implementation, err := BuildImplementation(ctx, bucket, variant.Manifest, files)
 	if err != nil {
-		return GradeResult{}, err
+		return GradeResult{}, gradingDeadlineError(err)
 	}
 
 	tests, err := FetchTestFiles(ctx, bucket, variant.Manifest)
 	if err != nil {
-		return GradeResult{}, err
+		return GradeResult{}, gradingDeadlineError(err)
 	}
 
-	return Grade(ctx, judge0Client, implementation, tests)
+	result, err := Grade(ctx, judge0Client, implementation, tests)
+	if err != nil {
+		return GradeResult{}, gradingDeadlineError(err)
+	}
+
+	return result, nil
 }
 
 // Run grades a candidate's files without persisting anything — the ephemeral
@@ -425,8 +440,12 @@ func gradeFiles(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client,
 // bucket, so it takes no userID and produces no History entry.
 //
 // Signals: identical to gradeFiles (no problem/variant → problems.ErrNotFound,
-// bad path → ErrInvalidFile, Judge0 failure → ErrGradingUnavailable).
+// bad path → ErrInvalidFile, Judge0 failure → ErrGradingUnavailable, grading
+// deadline expired → ErrGradingTimedOut).
 func Run(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0Client *judge0.Client, problemID uuid.UUID, files []CandidateFile) (*GradeResult, error) {
+	ctx, cancel := submissionGradeContext(ctx, submissionGradeTimeout)
+	defer cancel()
+
 	result, err := gradeFiles(ctx, pool, bucket, judge0Client, problemID, files)
 	if err != nil {
 		return nil, err
@@ -445,8 +464,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0
 //   - A submitted path is not editable for this problem → ErrInvalidFile.
 //   - The Judge0 call itself failed → ErrGradingUnavailable. Nothing is
 //     persisted in this case.
+//   - The grading deadline expired → ErrGradingTimedOut.
 //   - Any other failure (bucket read, DB write) → wrapped error.
 func Submit(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0Client *judge0.Client, userID string, problemID uuid.UUID, files []CandidateFile) (*Submission, error) {
+	ctx, cancel := submissionGradeContext(ctx, submissionGradeTimeout)
+	defer cancel()
+
+	// gradeFiles already maps a deadline to ErrGradingTimedOut; only Save is
+	// outside its reach, so it is the one call left to wrap here.
 	result, err := gradeFiles(ctx, pool, bucket, judge0Client, problemID, files)
 	if err != nil {
 		return nil, err
@@ -454,8 +479,27 @@ func Submit(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, jud
 
 	id, createdAt, err := Save(ctx, pool, bucket, userID, problemID, files, result)
 	if err != nil {
-		return nil, err
+		return nil, gradingDeadlineError(err)
 	}
 
 	return &Submission{ID: id, ProblemID: problemID, Result: result, CreatedAt: createdAt}, nil
+}
+
+// submissionGradeContext gives the complete synchronous grading path one
+// deadline, including canonical asset reads and persistence. A caller can
+// cancel earlier; its deadline is never extended.
+func submissionGradeContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, timeout)
+}
+
+// gradingDeadlineError keeps timeouts at the public domain boundary
+// retryable, including a deadline that fires while reading assets or saving
+// a result rather than inside Judge0 itself. The timeout sentinel lets the
+// HTTP boundary distinguish this candidate-facing case from other Judge0
+// availability failures while preserving ErrGradingUnavailable compatibility.
+func gradingDeadlineError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", ErrGradingTimedOut, err)
+	}
+	return err
 }

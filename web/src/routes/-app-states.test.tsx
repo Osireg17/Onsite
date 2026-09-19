@@ -12,6 +12,7 @@ import { ClerkProvider } from '@clerk/react'
 import { describe, expect, it } from 'vitest'
 import { ErrorState } from '@/components/states/ErrorState'
 import { routeTree } from '@/routeTree.gen'
+import { ThemeProvider } from '@/hooks/useTheme'
 
 const TEST_CLERK_PUBLISHABLE_KEY = 'pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk'
 
@@ -27,9 +28,11 @@ describe('app route states', () => {
     await router.load()
 
     render(
-      <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
-        <RouterProvider router={router} />
-      </ClerkProvider>,
+      <ThemeProvider>
+        <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
+          <RouterProvider router={router} />
+        </ClerkProvider>
+      </ThemeProvider>,
     )
 
     expect(

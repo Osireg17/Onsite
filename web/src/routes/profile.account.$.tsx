@@ -1,5 +1,4 @@
 import { UserProfile } from '@clerk/react'
-import { shadcn } from '@clerk/ui/themes'
 import { createFileRoute } from '@tanstack/react-router'
 
 // Clerk continues to own security-sensitive account operations that are
@@ -14,7 +13,6 @@ function AccountProfilePage() {
       <UserProfile
         routing="path"
         path="/profile/account"
-        appearance={{ theme: shadcn }}
         fallback={
           <p className="text-sm text-muted-foreground" role="status">
             Loading account settings…

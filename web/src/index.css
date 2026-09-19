@@ -68,6 +68,14 @@
   --ring: #a3b7d8;
   --brand-accent-foreground: #1e2b42;
   --brand-accent-text: #a3b7d8;
+  /* Status/difficulty hues are lightened for legibility on the dark surface —
+     the :root values are tuned for a light background and read as muddy here.
+     (--brand-accent stays as-is: it already doubles as the dark --primary.) */
+  --pass: oklch(0.72 0.15 150);
+  --fail: oklch(0.7 0.16 22);
+  --difficulty-easy: oklch(0.72 0.15 150);
+  --difficulty-medium: oklch(0.8 0.13 85);
+  --difficulty-hard: oklch(0.7 0.17 25);
   --sidebar: oklch(0.2 0.03 255);
   --sidebar-foreground: oklch(0.95 0.015 250);
   --sidebar-primary: #a3b7d8;

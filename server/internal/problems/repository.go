@@ -100,6 +100,7 @@ type Problem struct {
 	Difficulty string    `json:"difficulty"`
 	Title      string    `json:"title"`
 	CreatedAt  time.Time `json:"created_at"`
+	Solved     bool      `json:"solved"`
 }
 
 // ListParams controls which problems ListProblems returns and how they are
@@ -109,12 +110,14 @@ type ListParams struct {
 	Domain     *string // nil = all domains
 	Limit      int     // must be > 0 and <= 100
 	Offset     int     // must be >= 0
+	UserID     string  // the requesting user, used to derive Problem.Solved
 }
 
-// ListProblems returns one page of problems matching params, along with the
-// total count of matching rows (ignoring Limit/Offset) so callers can derive
-// the total number of pages without a separate request.
-//
+const solvedColumn = `EXISTS (
+		SELECT 1 FROM submissions s
+		WHERE s.problem_id = problems.id AND s.user_id = $5 AND s.passed
+	) AS solved`
+
 // Preconditions:
 //   - params.Limit > 0
 //   - params.Offset >= 0
@@ -133,9 +136,10 @@ func ListProblems(ctx context.Context, pool *pgxpool.Pool, params ListParams) ([
 	}
 
 	rows, err := pool.Query(ctx,
-		`SELECT id, domain, task_types, difficulty, COALESCE(title, ''), created_at FROM problems`+filterClause+
+		`SELECT id, domain, task_types, difficulty, COALESCE(title, ''), created_at, `+solvedColumn+
+			` FROM problems`+filterClause+
 			` ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`,
-		params.Difficulty, params.Domain, params.Limit, params.Offset,
+		params.Difficulty, params.Domain, params.Limit, params.Offset, params.UserID,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("listing problems: querying: %w", err)
@@ -145,7 +149,7 @@ func ListProblems(ctx context.Context, pool *pgxpool.Pool, params ListParams) ([
 	result := []Problem{}
 	for rows.Next() {
 		var p Problem
-		if err := rows.Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.Title, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Domain, &p.TaskTypes, &p.Difficulty, &p.Title, &p.CreatedAt, &p.Solved); err != nil {
 			return nil, 0, fmt.Errorf("listing problems: scanning row: %w", err)
 		}
 		result = append(result, p)

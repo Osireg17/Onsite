@@ -397,38 +397,84 @@ func objectKey(problemID, submissionID uuid.UUID, path string) string {
 	return fmt.Sprintf("%s/submissions/%s/%s", problemID, submissionID, path)
 }
 
-// Submit is the full orchestration a caller uses: look up the problem's
-// python variant, validate and merge files, fetch canonical tests, grade,
-// and persist. This is the single function cmd/api wires into the handler.
+// gradeFiles resolves the problem's python variant, validates and merges the
+// candidate files over the canonical starter files, fetches the canonical
+// tests, and grades — everything Submit and Run share, minus persistence.
+//
+// Callers are expected to have put a grading deadline on ctx; every error
+// return passes through gradingDeadlineError so a deadline that fires while
+// reading canonical assets stays retryable rather than looking like a bug.
+//
+// Signals:
+//   - No problem, or no python variant → problems.ErrNotFound.
+//   - A submitted path is not editable for this problem → ErrInvalidFile.
+//   - The Judge0 call itself failed → ErrGradingUnavailable.
+//   - ctx's grading deadline expired → ErrGradingTimedOut.
+//   - Any other failure (bucket read) → wrapped error.
+func gradeFiles(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0Client *judge0.Client, problemID uuid.UUID, files []CandidateFile) (GradeResult, error) {
+	variant, err := problems.GetProblemVariant(ctx, pool, problemID, language)
+	if err != nil {
+		return GradeResult{}, gradingDeadlineError(err)
+	}
+
+	implementation, err := BuildImplementation(ctx, bucket, variant.Manifest, files)
+	if err != nil {
+		return GradeResult{}, gradingDeadlineError(err)
+	}
+
+	tests, err := FetchTestFiles(ctx, bucket, variant.Manifest)
+	if err != nil {
+		return GradeResult{}, gradingDeadlineError(err)
+	}
+
+	result, err := Grade(ctx, judge0Client, implementation, tests)
+	if err != nil {
+		return GradeResult{}, gradingDeadlineError(err)
+	}
+
+	return result, nil
+}
+
+// Run grades a candidate's files without persisting anything — the ephemeral
+// "Run Tests" path. It never writes a submissions row or uploads to the
+// bucket, so it takes no userID and produces no History entry.
+//
+// Signals: identical to gradeFiles (no problem/variant → problems.ErrNotFound,
+// bad path → ErrInvalidFile, Judge0 failure → ErrGradingUnavailable, grading
+// deadline expired → ErrGradingTimedOut).
+func Run(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0Client *judge0.Client, problemID uuid.UUID, files []CandidateFile) (*GradeResult, error) {
+	ctx, cancel := submissionGradeContext(ctx, submissionGradeTimeout)
+	defer cancel()
+
+	result, err := gradeFiles(ctx, pool, bucket, judge0Client, problemID, files)
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Submit is the full orchestration a caller uses: grade the candidate's files
+// (see gradeFiles) and persist the attempt. This is the "Submit" path — the
+// only thing that writes a submissions row and, when passed, marks the problem
+// completed. This is the function cmd/api wires into the create-submission
+// handler.
 //
 // Signals:
 //   - No problem, or no python variant → problems.ErrNotFound.
 //   - A submitted path is not editable for this problem → ErrInvalidFile.
 //   - The Judge0 call itself failed → ErrGradingUnavailable. Nothing is
 //     persisted in this case.
+//   - The grading deadline expired → ErrGradingTimedOut.
 //   - Any other failure (bucket read, DB write) → wrapped error.
 func Submit(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0Client *judge0.Client, userID string, problemID uuid.UUID, files []CandidateFile) (*Submission, error) {
 	ctx, cancel := submissionGradeContext(ctx, submissionGradeTimeout)
 	defer cancel()
 
-	variant, err := problems.GetProblemVariant(ctx, pool, problemID, language)
+	// gradeFiles already maps a deadline to ErrGradingTimedOut; only Save is
+	// outside its reach, so it is the one call left to wrap here.
+	result, err := gradeFiles(ctx, pool, bucket, judge0Client, problemID, files)
 	if err != nil {
-		return nil, gradingDeadlineError(err)
-	}
-
-	implementation, err := BuildImplementation(ctx, bucket, variant.Manifest, files)
-	if err != nil {
-		return nil, gradingDeadlineError(err)
-	}
-
-	tests, err := FetchTestFiles(ctx, bucket, variant.Manifest)
-	if err != nil {
-		return nil, gradingDeadlineError(err)
-	}
-
-	result, err := Grade(ctx, judge0Client, implementation, tests)
-	if err != nil {
-		return nil, gradingDeadlineError(err)
+		return nil, err
 	}
 
 	id, createdAt, err := Save(ctx, pool, bucket, userID, problemID, files, result)

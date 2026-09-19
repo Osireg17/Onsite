@@ -50,6 +50,28 @@ func TestListProblemsHandler_Defaults(t *testing.T) {
 	}
 }
 
+func TestListProblemsHandler_PassesRequestingUserID(t *testing.T) {
+	var got problems.ListParams
+	api := newTestAPI(t, Deps{ListProblems: capturingLister(&got)})
+
+	if w := api.Get("/problems"); w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	// The requesting user drives the derived per-problem solved flag, so it
+	// must reach the repository.
+	if got.UserID != "user_123" {
+		t.Errorf("expected UserID=user_123, got %q", got.UserID)
+	}
+}
+
+func TestListProblemsHandler_401WithoutAuthContext(t *testing.T) {
+	api := newTestAPIWithAuth(t, Deps{ListProblems: stubLister(nil, 0, nil)}, noClaimsAuth)
+
+	if w := api.Get("/problems"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", w.Code)
+	}
+}
+
 func TestListProblemsHandler_ValidFilters(t *testing.T) {
 	var got problems.ListParams
 	api := newTestAPI(t, Deps{ListProblems: capturingLister(&got)})

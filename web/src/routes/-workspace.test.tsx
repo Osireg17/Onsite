@@ -14,18 +14,19 @@ import type { ProblemFile, SubmissionResult } from '@/lib/types'
 
 const TEST_CLERK_PUBLISHABLE_KEY = 'pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk'
 
-const { mockUseProblem, mockMutate, mockUseSubmissionHistory } = vi.hoisted(
-  () => ({
+const { mockUseProblem, mockMutate, mockRunMutate, mockUseSubmissionHistory } =
+  vi.hoisted(() => ({
     mockUseProblem: vi.fn(),
     mockMutate: vi.fn(),
+    mockRunMutate: vi.fn(),
     mockUseSubmissionHistory: vi.fn(),
-  }),
-)
+  }))
 
 vi.mock('@/lib/queries/problems', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/queries/problems')>()),
   useProblem: mockUseProblem,
   useSubmitCode: () => ({ mutate: mockMutate }),
+  useRunTests: () => ({ mutate: mockRunMutate }),
   useSubmissionHistory: mockUseSubmissionHistory,
 }))
 
@@ -123,6 +124,7 @@ describe('problem workspace layout', () => {
   beforeEach(() => {
     mockUseProblem.mockReset()
     mockMutate.mockReset()
+    mockRunMutate.mockReset()
     mockUseSubmissionHistory.mockReset()
     mockUseProblem.mockReturnValue({
       data: { id: 'problem-1', files },
@@ -198,7 +200,7 @@ describe('problem workspace layout', () => {
       ),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     const onSuccess = mockMutate.mock.calls.at(-1)?.[1]?.onSuccess
     onSuccess?.(makeResult())
 
@@ -220,14 +222,26 @@ describe('problem workspace layout', () => {
     expect(drawerToggle()).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('expands the drawer when tests are run', async () => {
+  it('expands the drawer and calls the ephemeral run endpoint on Run Tests', async () => {
     await renderRoute('/problems/problem-1')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
 
     expect(drawerToggle()).toHaveAttribute('aria-expanded', 'true')
+    // Run Tests grades without saving — the run mutation fires, never submit.
+    expect(mockRunMutate).toHaveBeenCalledTimes(1)
+    expect(mockMutate).not.toHaveBeenCalled()
+    expect(screen.queryByText('Run failed')).not.toBeInTheDocument()
+  })
+
+  it('calls the submit endpoint on Submit, not the run endpoint', async () => {
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
+
+    expect(drawerToggle()).toHaveAttribute('aria-expanded', 'true')
     expect(mockMutate).toHaveBeenCalledTimes(1)
-    expect(screen.queryByText('Submission failed')).not.toBeInTheDocument()
+    expect(mockRunMutate).not.toHaveBeenCalled()
   })
 
   it('does not show a toast when a completed submission passes', async () => {
@@ -237,7 +251,7 @@ describe('problem workspace layout', () => {
     })
     await renderRoute('/problems/problem-1')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
     expect(screen.getAllByText('All 1 tests passed')).toHaveLength(2)
     expect(screen.queryByText('Submission failed')).not.toBeInTheDocument()
@@ -250,7 +264,7 @@ describe('problem workspace layout', () => {
     })
     await renderRoute('/problems/problem-1')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
     expect(
       screen.getByText('test_reserve_rejects_unknown_sku'),
@@ -267,7 +281,7 @@ describe('problem workspace layout', () => {
     })
     await renderRoute('/problems/problem-1')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
     expect(await screen.findByText('Submission failed')).toBeInTheDocument()
     expect(screen.getByText('invalid candidate file')).toBeInTheDocument()
@@ -283,7 +297,7 @@ describe('problem workspace layout', () => {
     })
     await renderRoute('/problems/problem-1')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
     expect(await screen.findByText(cappedMessage)).toBeInTheDocument()
     expect(screen.queryByText(oversizedMessage)).not.toBeInTheDocument()
@@ -297,7 +311,7 @@ describe('problem workspace layout', () => {
     })
     await renderRoute('/problems/problem-1')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
     expect(
       await screen.findByText(
@@ -307,8 +321,30 @@ describe('problem workspace layout', () => {
     expect(screen.queryByText(internalDetail)).not.toBeInTheDocument()
   })
 
-  it('shows retry guidance and restores Run Tests after a grading timeout', async () => {
+  it('shows retry guidance and re-enables both actions after a submit timeout', async () => {
     mockMutate.mockImplementation((_vars, opts) => {
+      opts.onError(new ApiError(502, 'tests took too long to run'))
+      opts.onSettled()
+    })
+    await renderRoute('/problems/problem-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
+
+    expect(
+      await screen.findByText(
+        'Tests took too long to run. Please run them again.',
+      ),
+    ).toBeInTheDocument()
+    // Either action in flight disables both, so a failure has to release both.
+    expect(screen.getByRole('button', { name: 'Run Tests' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled()
+    expect(
+      screen.queryByText('grading service unavailable, please resubmit'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows the same timeout guidance when an ephemeral run times out', async () => {
+    mockRunMutate.mockImplementation((_vars, opts) => {
       opts.onError(new ApiError(502, 'tests took too long to run'))
       opts.onSettled()
     })
@@ -316,15 +352,11 @@ describe('problem workspace layout', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
 
+    expect(await screen.findByText('Run failed')).toBeInTheDocument()
     expect(
-      await screen.findByText(
-        'Tests took too long to run. Please run them again.',
-      ),
+      screen.getByText('Tests took too long to run. Please run them again.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Run Tests' })).toBeEnabled()
-    expect(
-      screen.queryByText('grading service unavailable, please resubmit'),
-    ).not.toBeInTheDocument()
   })
 
   it('keeps generic retry copy for a non-timeout grading 502', async () => {
@@ -336,7 +368,7 @@ describe('problem workspace layout', () => {
     })
     await renderRoute('/problems/problem-1')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
     expect(
       await screen.findByText(
@@ -355,7 +387,7 @@ describe('problem workspace layout', () => {
     })
     await renderRoute('/problems/problem-1')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
     expect(await screen.findByText('Submission failed')).toBeInTheDocument()
     expect(
@@ -364,7 +396,7 @@ describe('problem workspace layout', () => {
   })
 
   it('lets the candidate collapse the drawer again after a run', async () => {
-    mockMutate.mockImplementation((_vars, opts) => {
+    mockRunMutate.mockImplementation((_vars, opts) => {
       opts.onSuccess(makeResult())
       opts.onSettled()
     })

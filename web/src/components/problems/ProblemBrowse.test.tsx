@@ -14,6 +14,7 @@ const problems: ListProblemsResponse = {
       difficulty: 'hard',
       title: 'Candidate Ranking Tiebreaker',
       created_at: '2026-09-12T12:00:00Z',
+      solved: false,
     },
   ],
   total: 21,
@@ -54,6 +55,20 @@ describe('ProblemBrowse', () => {
     expect(screen.getByText('Bug fix')).toBeInTheDocument()
     expect(screen.getByText('Feature extension')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
+  })
+
+  it('shows a completed marker only for solved problems', async () => {
+    await renderWithRouter(<ProblemBrowse {...defaultProps()} />)
+    expect(screen.queryByLabelText('Completed')).not.toBeInTheDocument()
+
+    const solvedData = {
+      ...problems,
+      data: [{ ...problems.data[0], solved: true }],
+    }
+    await renderWithRouter(
+      <ProblemBrowse {...defaultProps()} data={solvedData} />,
+    )
+    expect(screen.getByLabelText('Completed')).toBeInTheDocument()
   })
 
   it('falls back to the domain label when a problem has no title yet', async () => {

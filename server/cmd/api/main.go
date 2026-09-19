@@ -119,6 +119,9 @@ func main() {
 		CreateSubmission: func(ctx context.Context, userID string, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.Submission, error) {
 			return submissions.Submit(ctx, pool, storageClient, judge0Client, userID, problemID, files)
 		},
+		RunTests: func(ctx context.Context, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.GradeResult, error) {
+			return submissions.Run(ctx, pool, storageClient, judge0Client, problemID, files)
+		},
 	})
 
 	port := os.Getenv("PORT")

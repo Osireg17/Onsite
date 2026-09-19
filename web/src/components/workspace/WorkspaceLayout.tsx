@@ -1,6 +1,6 @@
 import { usePanelRef } from 'react-resizable-panels'
 import { useState } from 'react'
-import type { ProblemFile, SubmissionResult } from '@/lib/types'
+import type { ProblemFile, TestRunResult } from '@/lib/types'
 import { useEditorSettings } from '@/hooks/useEditorSettings'
 import {
   ResizableHandle,
@@ -18,7 +18,8 @@ interface WorkspaceLayoutProps {
   activeFile: string
   fileContents: Record<string, string>
   sidebarView: SidebarView
-  submissionResult: SubmissionResult | null
+  submissionResult: TestRunResult | null
+  isRunning: boolean
   isSubmitting: boolean
   resultsOpen: boolean
   history: SubmissionHistoryProps
@@ -26,6 +27,7 @@ interface WorkspaceLayoutProps {
   onFileSelect: (path: string) => void
   onFileChange: (path: string, value: string) => void
   onRun: () => void
+  onSubmit: () => void
   onResultsToggle: () => void
 }
 
@@ -36,6 +38,7 @@ export function WorkspaceLayout({
   fileContents,
   sidebarView,
   submissionResult,
+  isRunning,
   isSubmitting,
   resultsOpen,
   history,
@@ -43,11 +46,16 @@ export function WorkspaceLayout({
   onFileSelect,
   onFileChange,
   onRun,
+  onSubmit,
   onResultsToggle,
 }: WorkspaceLayoutProps) {
   const sidebarPanelRef = usePanelRef()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const { settings, setSettings } = useEditorSettings()
+
+  // The drawer shows "Running tests…" for either action — both grade against
+  // the same suite; only persistence differs.
+  const isBusy = isRunning || isSubmitting
 
   function toggleSidebar() {
     if (sidebarCollapsed) {
@@ -96,12 +104,14 @@ export function WorkspaceLayout({
           files={files}
           activeFile={activeFile}
           fileContents={fileContents}
+          isRunning={isRunning}
           isSubmitting={isSubmitting}
           sidebarCollapsed={sidebarCollapsed}
           settings={settings}
           onFileSelect={onFileSelect}
           onFileChange={onFileChange}
           onRun={onRun}
+          onSubmit={onSubmit}
           onExpandSidebar={toggleSidebar}
           onSettingsChange={(patch) =>
             setSettings((prev) => ({ ...prev, ...patch }))
@@ -110,7 +120,7 @@ export function WorkspaceLayout({
 
         <ResultsDrawer
           result={submissionResult}
-          isSubmitting={isSubmitting}
+          isSubmitting={isBusy}
           open={resultsOpen}
           onToggle={onResultsToggle}
         />

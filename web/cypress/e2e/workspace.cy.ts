@@ -222,11 +222,14 @@ describe('problem workspace layout', () => {
   it('keeps the candidate edits after a full page reload', () => {
     const marker = 'reservedmarker123'
 
-    // Type into Monaco's hidden textarea; it is off-screen so force the type.
-    cy.get('[data-testid="editor-pane"] textarea.inputarea').type(marker, {
-      force: true,
-    })
-    cy.contains(marker).should('be.visible')
+    // Focus the editor by clicking it, then type into the now-focused Monaco
+    // textarea. Targeting the focused element avoids depending on Monaco's
+    // internal textarea class name.
+    cy.get('[data-testid="editor-pane"] .monaco-editor')
+      .should('be.visible')
+      .click()
+    cy.focused().type(marker, { delay: 0 })
+    cy.get('[data-testid="editor-pane"]').contains(marker).should('be.visible')
 
     // Let the debounced write land; the beforeunload flush is the backstop.
     cy.wait(700)
@@ -235,8 +238,8 @@ describe('problem workspace layout', () => {
     cy.wait('@getProblem')
     cy.get('[data-testid="editor-pane"] .monaco-editor', {
       timeout: 30_000,
-    }).should('exist')
-    cy.contains(marker).should('be.visible')
+    }).should('be.visible')
+    cy.get('[data-testid="editor-pane"]').contains(marker).should('be.visible')
   })
 
   it('relayouts the editor when the sidebar is collapsed', () => {

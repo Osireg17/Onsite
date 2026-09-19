@@ -480,6 +480,27 @@ describe('problem workspace layout', () => {
     expect(restored.value).not.toBe(STARTER)
   })
 
+  it('clears the saved draft when the candidate reverts to the server starter', async () => {
+    // First persist a real draft: edit, then unmount so the flush writes it.
+    await renderRoute('/problems/problem-1')
+    fireEvent.change(await screen.findByTestId('monaco'), {
+      target: { value: 'class Inventory:\n    reserved = True\n' },
+    })
+    cleanup()
+
+    // Remount loads that draft; now revert exactly back to the starter.
+    await renderRoute('/problems/problem-1')
+    const editor = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
+    expect(editor.value).not.toBe(STARTER) // the draft is in effect
+    fireEvent.change(editor, { target: { value: STARTER } })
+    cleanup()
+
+    // A later remount must show the starter, not the reverted-away draft.
+    await renderRoute('/problems/problem-1')
+    const restored = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
+    expect(restored.value).toBe(STARTER)
+  })
+
   it('arms a beforeunload flush only after a change, and removes it on unmount', async () => {
     const addSpy = vi.spyOn(window, 'addEventListener')
     const removeSpy = vi.spyOn(window, 'removeEventListener')

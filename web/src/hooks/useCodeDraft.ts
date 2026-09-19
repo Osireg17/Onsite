@@ -165,6 +165,17 @@ export function useCodeDraft({
     return () => clearTimeout(handle)
   }, [userId, problemId, files, fileContents, isDirty])
 
+  // When the content matches the server starter there is nothing to persist, so
+  // remove any stale entry — otherwise editing, then reverting exactly back to
+  // the starter, would leave the earlier draft in storage and a later remount
+  // would resurrect the reverted-away code. Clearing here (not in a debounce)
+  // runs synchronously on the render that goes clean, so it also covers a
+  // revert-then-immediately-navigate/refresh race.
+  useEffect(() => {
+    if (!userId || isDirty) return
+    clearDraft(userId, problemId)
+  }, [userId, problemId, isDirty])
+
   // Flush the last <500ms of edits on unmount — covers in-app navigation.
   useEffect(() => {
     return () => flushRef.current()

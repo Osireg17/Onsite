@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { renderWithRouter } from '@/test-utils'
 import { Nav } from './Nav'
 
@@ -37,11 +37,28 @@ vi.mock('@clerk/react', async (importOriginal) => ({
 describe('Nav', () => {
   afterEach(() => {
     mockSignedIn.current = false
+    document.documentElement.classList.remove('dark')
+    localStorage.clear()
   })
 
   it('renders the Onsite wordmark', async () => {
     await renderWithRouter(<Nav />)
     expect(screen.getAllByText('Onsite')[0]).toBeInTheDocument()
+  })
+
+  it('toggles dark mode, updating the document class and the button label', async () => {
+    await renderWithRouter(<Nav />)
+    const toggle = screen.getAllByRole('button', {
+      name: 'Switch to dark mode',
+    })[0]
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    fireEvent.click(toggle)
+
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(
+      screen.getAllByRole('button', { name: 'Switch to light mode' })[0],
+    ).toBeInTheDocument()
   })
 
   describe('signed out', () => {

@@ -7,6 +7,7 @@ import {
 import { render, type RenderOptions } from '@testing-library/react'
 import { ClerkProvider } from '@clerk/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ThemeProvider } from '@/hooks/useTheme'
 
 // A syntactically valid but non-functional test-mode key — no network calls
 // to Clerk happen in unit tests, this only satisfies ClerkProvider's prop
@@ -19,11 +20,13 @@ export async function renderWithRouter(
 ) {
   const rootRoute = createRootRoute({
     component: () => (
-      <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
-        <QueryClientProvider client={new QueryClient()}>
-          {ui}
-        </QueryClientProvider>
-      </ClerkProvider>
+      <ThemeProvider>
+        <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
+          <QueryClientProvider client={new QueryClient()}>
+            {ui}
+          </QueryClientProvider>
+        </ClerkProvider>
+      </ThemeProvider>
     ),
   })
   const router = createRouter({

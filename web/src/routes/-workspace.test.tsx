@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
+import { ThemeProvider } from '@/hooks/useTheme'
 import { ApiError } from '@/lib/api'
 import type { ProblemFile, SubmissionResult } from '@/lib/types'
 
@@ -102,11 +103,13 @@ async function renderRoute(initialEntry: string) {
   await router.load()
 
   render(
-    <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
-      <QueryClientProvider client={new QueryClient()}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </ClerkProvider>,
+    <ThemeProvider>
+      <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
+        <QueryClientProvider client={new QueryClient()}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ClerkProvider>
+    </ThemeProvider>,
   )
 
   return router

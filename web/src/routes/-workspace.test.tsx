@@ -5,7 +5,13 @@ import {
 } from '@tanstack/react-router'
 import { ClerkProvider } from '@clerk/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  cleanup,
+} from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { ThemeProvider } from '@/hooks/useTheme'
@@ -36,12 +42,25 @@ vi.mock('@clerk/react', async (importOriginal) => ({
     when === 'signed-in' ? children : null,
   RedirectToSignIn: () => null,
   UserButton: () => <button type="button">Account</button>,
+  useUser: () => ({ isLoaded: true, isSignedIn: true, user: { id: 'user-1' } }),
 }))
 
-// Monaco loads its worker bundle from a CDN, which jsdom cannot do. The editor
-// is not what these tests assert on — the surrounding layout is.
+// Monaco loads its worker bundle from a CDN, which jsdom cannot do. A textarea
+// stands in for it so tests can fire a change and read back the seeded value.
 vi.mock('@monaco-editor/react', () => ({
-  default: () => <div data-testid="monaco" />,
+  default: ({
+    defaultValue,
+    onChange,
+  }: {
+    defaultValue?: string
+    onChange?: (value: string | undefined) => void
+  }) => (
+    <textarea
+      data-testid="monaco"
+      defaultValue={defaultValue}
+      onChange={(e) => onChange?.(e.target.value)}
+    />
+  ),
 }))
 
 const files: ProblemFile[] = [
@@ -122,6 +141,7 @@ function drawerToggle() {
 
 describe('problem workspace layout', () => {
   beforeEach(() => {
+    localStorage.clear()
     mockUseProblem.mockReset()
     mockMutate.mockReset()
     mockRunMutate.mockReset()
@@ -439,5 +459,70 @@ describe('problem workspace layout', () => {
 
     await screen.findByText(/test results/i)
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument()
+  })
+
+  const STARTER = 'class Inventory:\n    pass\n'
+
+  it('restores the candidate draft after the workspace unmounts and remounts', async () => {
+    const edited = 'class Inventory:\n    reserved = True\n'
+
+    await renderRoute('/problems/problem-1')
+    fireEvent.change(await screen.findByTestId('monaco'), {
+      target: { value: edited },
+    })
+
+    // Unmount → the flush effect writes the pending draft to localStorage.
+    cleanup()
+
+    await renderRoute('/problems/problem-1')
+    const restored = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
+    expect(restored.value).toBe(edited)
+    expect(restored.value).not.toBe(STARTER)
+  })
+
+  it('arms a beforeunload flush only after a change, and removes it on unmount', async () => {
+    const addSpy = vi.spyOn(window, 'addEventListener')
+    const removeSpy = vi.spyOn(window, 'removeEventListener')
+
+    await renderRoute('/problems/problem-1')
+    const editor = await screen.findByTestId('monaco')
+
+    expect(addSpy).not.toHaveBeenCalledWith(
+      'beforeunload',
+      expect.any(Function),
+    )
+
+    fireEvent.change(editor, { target: { value: `${STARTER}# edited\n` } })
+
+    await waitFor(() =>
+      expect(addSpy).toHaveBeenCalledWith('beforeunload', expect.any(Function)),
+    )
+
+    cleanup()
+    expect(removeSpy).toHaveBeenCalledWith('beforeunload', expect.any(Function))
+
+    addSpy.mockRestore()
+    removeSpy.mockRestore()
+  })
+
+  it('clears the saved draft once a submission passes', async () => {
+    mockMutate.mockImplementation((_vars, opts) => {
+      opts.onSuccess(makePassingResult())
+      opts.onSettled()
+    })
+
+    await renderRoute('/problems/problem-1')
+    fireEvent.change(await screen.findByTestId('monaco'), {
+      target: { value: 'class Inventory:\n    solved = True\n' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run Tests' }))
+
+    // Unmount after the pass must NOT resurrect the cleared draft.
+    cleanup()
+
+    await renderRoute('/problems/problem-1')
+    const restored = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
+    expect(restored.value).toBe(STARTER)
   })
 })

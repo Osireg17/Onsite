@@ -12,9 +12,8 @@ import (
 
 func TestWorkerLogContextIncludesRunAndCorrelationIDs(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
-	previous := zap.L()
-	zap.ReplaceGlobals(zap.New(core))
-	defer zap.ReplaceGlobals(previous)
+	restoreGlobals := zap.ReplaceGlobals(zap.New(core))
+	defer restoreGlobals()
 
 	args := GenerateJobArgs{RunID: uuid.New(), CorrelationID: uuid.New()}
 	ctx, logger := workerLogContext(context.Background(), args)

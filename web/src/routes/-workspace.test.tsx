@@ -541,7 +541,9 @@ describe('problem workspace layout', () => {
       target: { value: 'class Inventory:\n    solved = True\n' },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Run Tests' }))
+    // The draft clears on a passing Submit — the ephemeral Run Tests does not
+    // touch it (Run Tests and Submit were split in #52).
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
 
     // Unmount after the pass must NOT resurrect the cleared draft.
     cleanup()

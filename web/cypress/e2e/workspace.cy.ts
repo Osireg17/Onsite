@@ -222,13 +222,15 @@ describe('problem workspace layout', () => {
   it('keeps the candidate edits after a full page reload', () => {
     const marker = 'reservedmarker123'
 
-    // Focus the editor by clicking it, then type into the now-focused Monaco
-    // textarea. Targeting the focused element avoids depending on Monaco's
-    // internal textarea class name.
+    // Click to focus the editor, then type into Monaco's hidden input textarea
+    // with force (it is off-screen) and a generous timeout (the Monaco bundle
+    // loads from a CDN, so the textarea can appear a beat after .monaco-editor).
     cy.get('[data-testid="editor-pane"] .monaco-editor')
       .should('be.visible')
       .click()
-    cy.focused().type(marker, { delay: 0 })
+    cy.get('[data-testid="editor-pane"] textarea', { timeout: 30_000 })
+      .first()
+      .type(marker, { force: true, delay: 0 })
     cy.get('[data-testid="editor-pane"]').contains(marker).should('be.visible')
 
     // Let the debounced write land; the beforeunload flush is the backstop.

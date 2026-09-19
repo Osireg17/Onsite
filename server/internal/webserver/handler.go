@@ -11,19 +11,19 @@ import (
 	"path/filepath"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/osiobomighie/onsite/server/internal/health"
+	"github.com/osiobomighie/onsite/server/internal/logging"
 )
 
 func NewHandler(apiTarget *url.URL, staticDir string) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
+	r.Use(logging.CorrelateHTTP)
 
-	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
+	r.Get("/live", health.LivenessHandler)
+	r.Get("/health", health.LivenessHandler) // Compatibility alias; Railway must use /ready.
 
 	proxy := httputil.NewSingleHostReverseProxy(apiTarget)
+	r.Get("/ready", proxy.ServeHTTP)
 	r.Handle("/api/*", http.StripPrefix("/api", proxy))
 
 	r.Handle("/*", spaFileServer(staticDir))

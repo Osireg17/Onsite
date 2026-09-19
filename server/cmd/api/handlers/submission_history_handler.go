@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/middleware"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/submissions"
@@ -46,7 +47,7 @@ func ListSubmissionHistoryHandler(lister submissionHistoryLister) func(context.C
 			if errors.Is(err, problems.ErrNotFound) {
 				return nil, huma.Error404NotFound("problem not found")
 			}
-			zap.L().Error("list submission history failed", zap.Error(err))
+			logging.FromContext(ctx).Error("list submission history failed", zap.Error(err))
 			return nil, huma.Error500InternalServerError("internal server error")
 		}
 		if items == nil {

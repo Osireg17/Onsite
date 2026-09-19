@@ -34,16 +34,17 @@ const (
 // RiverJobID is used only for reconciliation and is deliberately not exposed
 // in the HTTP response.
 type Run struct {
-	ID           uuid.UUID     `json:"id"`
-	Status       RunStatus     `json:"status"`
-	Seed         *Seed         `json:"seed,omitempty"`
-	QAReasons    []string      `json:"qa_reasons,omitempty"`
-	QACategories []qa.Category `json:"qa_categories,omitempty"`
-	Failure      *string       `json:"failure,omitempty"`
-	ProblemID    *uuid.UUID    `json:"problem_id,omitempty"`
-	CreatedAt    time.Time     `json:"created_at"`
-	StartedAt    *time.Time    `json:"started_at,omitempty"`
-	FinishedAt   *time.Time    `json:"finished_at,omitempty"`
+	ID            uuid.UUID     `json:"id"`
+	CorrelationID uuid.UUID     `json:"correlation_id"`
+	Status        RunStatus     `json:"status"`
+	Seed          *Seed         `json:"seed,omitempty"`
+	QAReasons     []string      `json:"qa_reasons,omitempty"`
+	QACategories  []qa.Category `json:"qa_categories,omitempty"`
+	Failure       *string       `json:"failure,omitempty"`
+	ProblemID     *uuid.UUID    `json:"problem_id,omitempty"`
+	CreatedAt     time.Time     `json:"created_at"`
+	StartedAt     *time.Time    `json:"started_at,omitempty"`
+	FinishedAt    *time.Time    `json:"finished_at,omitempty"`
 
 	RiverJobID int64 `json:"-"`
 }
@@ -66,10 +67,10 @@ var ErrActiveRun = errors.New("a generation run is already active")
 // CreateQueued inserts the application record in the same transaction that
 // inserts the River job. A partial unique index serializes active runs even
 // when trigger requests arrive concurrently.
-func CreateQueued(ctx context.Context, tx pgx.Tx, runID uuid.UUID, riverJobID int64) error {
+func CreateQueued(ctx context.Context, tx pgx.Tx, runID, correlationID uuid.UUID, riverJobID int64) error {
 	_, err := tx.Exec(ctx,
-		`INSERT INTO generation_runs (id, river_job_id, status) VALUES ($1, $2, $3)`,
-		runID, riverJobID, RunStatusQueued,
+		`INSERT INTO generation_runs (id, correlation_id, river_job_id, status) VALUES ($1, $2, $3, $4)`,
+		runID, correlationID, riverJobID, RunStatusQueued,
 	)
 	if isUniqueViolation(err) {
 		return ErrActiveRun
@@ -83,7 +84,7 @@ func CreateQueued(ctx context.Context, tx pgx.Tx, runID uuid.UUID, riverJobID in
 // GetRun retrieves a single durable run record.
 func GetRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID) (Run, error) {
 	row := pool.QueryRow(ctx, `
-		SELECT id, river_job_id, status, domain, task_types, difficulty,
+		SELECT id, correlation_id, river_job_id, status, domain, task_types, difficulty,
 		       qa_reasons, qa_categories, failure, problem_id,
 		       created_at, started_at, finished_at
 		FROM generation_runs
@@ -94,7 +95,7 @@ func GetRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID) (Run, erro
 // GetActiveRun returns the currently queued or running run, if one exists.
 func GetActiveRun(ctx context.Context, pool *pgxpool.Pool) (Run, error) {
 	row := pool.QueryRow(ctx, `
-		SELECT id, river_job_id, status, domain, task_types, difficulty,
+		SELECT id, correlation_id, river_job_id, status, domain, task_types, difficulty,
 		       qa_reasons, qa_categories, failure, problem_id,
 		       created_at, started_at, finished_at
 		FROM generation_runs
@@ -109,7 +110,7 @@ func GetActiveRun(ctx context.Context, pool *pgxpool.Pool) (Run, error) {
 // River has not yet transitioned the job out of running.
 func GetRunByRiverJobID(ctx context.Context, pool *pgxpool.Pool, riverJobID int64) (Run, error) {
 	row := pool.QueryRow(ctx, `
-		SELECT id, river_job_id, status, domain, task_types, difficulty,
+		SELECT id, correlation_id, river_job_id, status, domain, task_types, difficulty,
 		       qa_reasons, qa_categories, failure, problem_id,
 		       created_at, started_at, finished_at
 		FROM generation_runs
@@ -121,7 +122,7 @@ func GetRunByRiverJobID(ctx context.Context, pool *pgxpool.Pool, riverJobID int6
 // worker process restarts or crashes.
 func ListNonTerminalRuns(ctx context.Context, pool *pgxpool.Pool) ([]Run, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, river_job_id, status, domain, task_types, difficulty,
+		SELECT id, correlation_id, river_job_id, status, domain, task_types, difficulty,
 		       qa_reasons, qa_categories, failure, problem_id,
 		       created_at, started_at, finished_at
 		FROM generation_runs
@@ -246,7 +247,7 @@ func scanRun(row rowScanner) (Run, error) {
 		qaCategoriesJSON  []byte
 	)
 	if err := row.Scan(
-		&run.ID, &run.RiverJobID, &run.Status, &domain, &taskTypes, &difficulty,
+		&run.ID, &run.CorrelationID, &run.RiverJobID, &run.Status, &domain, &taskTypes, &difficulty,
 		&qaReasonsJSON, &qaCategoriesJSON, &run.Failure, &run.ProblemID,
 		&run.CreatedAt, &run.StartedAt, &run.FinishedAt,
 	); err != nil {

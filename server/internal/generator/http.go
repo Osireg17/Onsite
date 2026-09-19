@@ -8,10 +8,11 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osiobomighie/onsite/server/internal/health"
+	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"go.uber.org/zap"
@@ -21,11 +22,13 @@ import (
 // intentionally deferred until Clerk owns the application's auth boundary.
 func NewHTTPHandler(pool *pgxpool.Pool, riverClient *river.Client[pgx.Tx]) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
-	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
+	r.Use(logging.CorrelateHTTP)
+	r.Get("/live", health.LivenessHandler)
+	r.Get("/health", health.LivenessHandler) // Compatibility alias; Railway must use /ready.
+	r.Get("/ready", health.ReadinessHandler(health.PostgresCheck(pool), func(ctx context.Context) error {
+		_, err := riverClient.QueueList(ctx, river.NewQueueListParams().First(1))
+		return err
+	}))
 	r.Post("/generate", generateHandler(pool, riverClient))
 	r.Get("/generate/{runID}", getRunHandler(pool, riverClient))
 	return r
@@ -44,6 +47,12 @@ type errorResponse struct {
 func generateHandler(pool *pgxpool.Pool, riverClient *river.Client[pgx.Tx]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		runID := uuid.New()
+		correlationID, ok := logging.CorrelationUUID(r.Context())
+		if !ok {
+			// Keep this handler safe for direct internal use outside the router
+			// while normal HTTP requests always use CorrelateHTTP's UUID.
+			correlationID = uuid.New()
+		}
 		tx, err := pool.Begin(r.Context())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "could not begin generation run")
@@ -51,9 +60,9 @@ func generateHandler(pool *pgxpool.Pool, riverClient *river.Client[pgx.Tx]) http
 		}
 		defer tx.Rollback(r.Context()) //nolint:errcheck // no-op after Commit
 
-		inserted, err := riverClient.InsertTx(r.Context(), tx, GenerateJobArgs{RunID: runID}, nil)
+		inserted, err := riverClient.InsertTx(r.Context(), tx, GenerateJobArgs{RunID: runID, CorrelationID: correlationID}, nil)
 		if err != nil {
-			zap.L().Error("failed to enqueue generate job", zap.Error(err))
+			logging.FromContext(r.Context()).Error("failed to enqueue generate job", zap.Error(err))
 			writeError(w, http.StatusInternalServerError, "could not enqueue generation run")
 			return
 		}
@@ -62,17 +71,17 @@ func generateHandler(pool *pgxpool.Pool, riverClient *river.Client[pgx.Tx]) http
 			return
 		}
 
-		if err := CreateQueued(r.Context(), tx, runID, inserted.Job.ID); err != nil {
+		if err := CreateQueued(r.Context(), tx, runID, correlationID, inserted.Job.ID); err != nil {
 			if errors.Is(err, ErrActiveRun) {
 				writeDuplicateRun(w, r.Context(), pool, inserted)
 				return
 			}
-			zap.L().Error("failed to create generation run", zap.Error(err))
+			logging.FromContext(r.Context()).Error("failed to create generation run", zap.Error(err))
 			writeError(w, http.StatusInternalServerError, "could not create generation run")
 			return
 		}
 		if err := tx.Commit(r.Context()); err != nil {
-			zap.L().Error("failed to commit generation run", zap.Error(err))
+			logging.FromContext(r.Context()).Error("failed to commit generation run", zap.Error(err))
 			writeError(w, http.StatusInternalServerError, "could not create generation run")
 			return
 		}
@@ -97,7 +106,7 @@ func getRunHandler(pool *pgxpool.Pool, riverClient *river.Client[pgx.Tx]) http.H
 			return
 		}
 		if err != nil {
-			zap.L().Error("failed to load generation run", zap.Error(err), zap.String("run_id", runID.String()))
+			logging.FromContext(r.Context()).Error("failed to load generation run", zap.Error(err), zap.String("run_id", runID.String()))
 			writeError(w, http.StatusInternalServerError, "could not load generation run")
 			return
 		}
@@ -105,7 +114,7 @@ func getRunHandler(pool *pgxpool.Pool, riverClient *river.Client[pgx.Tx]) http.H
 		if !run.Status.terminal() {
 			run, err = ReconcileRun(r.Context(), pool, riverClient, run)
 			if err != nil {
-				zap.L().Error("failed to reconcile generation run", zap.Error(err), zap.String("run_id", runID.String()))
+				logging.FromContext(r.Context()).Error("failed to reconcile generation run", zap.Error(err), zap.String("run_id", runID.String()))
 				writeError(w, http.StatusInternalServerError, "could not reconcile generation run")
 				return
 			}
@@ -122,7 +131,7 @@ func writeDuplicateRun(w http.ResponseWriter, ctx context.Context, pool *pgxpool
 		return
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		zap.L().Error("failed to load active generation run", zap.Error(err))
+		logging.FromContext(ctx).Error("failed to load active generation run", zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "could not load active generation run")
 		return
 	}
@@ -138,7 +147,7 @@ func writeDuplicateRun(w http.ResponseWriter, ctx context.Context, pool *pgxpool
 			return
 		}
 		if !errors.Is(lookupErr, pgx.ErrNoRows) {
-			zap.L().Error("failed to load finalizing generation run", zap.Error(lookupErr), zap.Int64("river_job_id", inserted.Job.ID))
+			logging.FromContext(ctx).Error("failed to load finalizing generation run", zap.Error(lookupErr), zap.Int64("river_job_id", inserted.Job.ID))
 			writeError(w, http.StatusInternalServerError, "could not load active generation run")
 			return
 		}
@@ -156,7 +165,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
-		zap.L().Warn("failed to write JSON response", zap.Error(err))
+		logging.FromContext(context.Background()).Warn("failed to write JSON response", zap.Error(err))
 	}
 }
 

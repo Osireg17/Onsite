@@ -13,6 +13,7 @@ import (
 	"github.com/osiobomighie/onsite/server/internal/agents"
 	"github.com/osiobomighie/onsite/server/internal/generation"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
+	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/storage"
 	"github.com/riverqueue/river"
@@ -36,7 +37,8 @@ const (
 // the asynchronous River execution to its durable, application-visible run
 // record.
 type GenerateJobArgs struct {
-	RunID uuid.UUID `json:"run_id"`
+	RunID         uuid.UUID `json:"run_id"`
+	CorrelationID uuid.UUID `json:"correlation_id"`
 }
 
 func (GenerateJobArgs) Kind() string { return "generate" }
@@ -88,12 +90,13 @@ func NewWorker(model provider.LanguageModel, judge0Client *judge0.Client, pool *
 func (*Worker) Timeout(*river.Job[GenerateJobArgs]) time.Duration { return RunTimeout }
 
 func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) error {
+	ctx, logger := workerLogContext(ctx, job.Args)
 	seed := generation.Sample()
 	if err := MarkRunning(ctx, w.pool, job.Args.RunID, seed); err != nil {
 		return fmt.Errorf("generator: marking run running: %w", err)
 	}
 
-	zap.L().Info("sampled seed",
+	logger.Info("sampled seed",
 		zap.String("domain", string(seed.Domain)),
 		zap.String("task_types", string(seed.TaskTypes)),
 		zap.String("difficulty", string(seed.Difficulty)),
@@ -112,13 +115,13 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 		if len(harnessResult.Diagnostics) > 0 {
 			fields = append(fields, zap.Any("reference_diagnostics", harnessResult.Diagnostics))
 		}
-		zap.L().Warn("generated problem failed the QA harness gate", fields...)
+		logger.Warn("generated problem failed the QA harness gate", fields...)
 		if err := MarkRejected(ctx, w.pool, job.Args.RunID, harnessResult); err != nil {
 			return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: recording QA rejection: %w", err))
 		}
 		return nil
 	}
-	zap.L().Info("generated problem passed the QA harness gate")
+	logger.Info("generated problem passed the QA harness gate")
 
 	problemID, err := problems.SaveAccepted(ctx, w.pool, w.bucket, seed, title, files)
 	if err != nil {
@@ -129,8 +132,16 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[GenerateJobArgs]) erro
 		return w.fail(ctx, job.Args.RunID, fmt.Errorf("generator: recording accepted problem: %w", err))
 	}
 
-	zap.L().Info("saved accepted problem", zap.String("problem_id", problemID.String()))
+	logger.Info("saved accepted problem", zap.String("problem_id", problemID.String()))
 	return nil
+}
+
+// workerLogContext ensures every log emitted by the worker's own control flow
+// carries both identifiers needed to isolate one generation run.
+func workerLogContext(ctx context.Context, args GenerateJobArgs) (context.Context, *zap.Logger) {
+	ctx = logging.WithCorrelationID(ctx, args.CorrelationID)
+	logger := logging.FromContext(ctx).With(zap.String("run_id", args.RunID.String()))
+	return logging.WithLogger(ctx, logger), logger
 }
 
 func (w *Worker) fail(ctx context.Context, runID uuid.UUID, cause error) error {

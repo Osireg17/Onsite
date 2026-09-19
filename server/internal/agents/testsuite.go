@@ -89,9 +89,10 @@ func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files 
 
 	tracing := langfuse.WithTracing(
 		langfuse.TraceName(testSuiteAgentTraceName),
+		langfuse.SessionID(logging.CorrelationID(ctx)),
 		langfuse.Environment(logging.Environment()),
 		langfuse.OnFlushError(func(err error) {
-			zap.L().Error("langfuse: flush error", zap.Error(err))
+			logging.FromContext(ctx).Error("langfuse: flush error", zap.Error(err))
 		}),
 	)
 
@@ -108,7 +109,7 @@ func GenerateTestSuite(ctx context.Context, model provider.LanguageModel, files 
 		}
 
 		if shapeErr := validateTestShape(result, files); shapeErr != nil {
-			zap.L().Warn("agents: test suite response failed shape validation",
+			logging.FromContext(ctx).Warn("agents: test suite response failed shape validation",
 				zap.Int("attempt", attempt),
 				zap.Int("max_attempts", maxTestShapeRetries),
 				zap.Error(shapeErr),

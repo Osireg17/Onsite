@@ -43,9 +43,10 @@ func GenerateTitleForSpec(ctx context.Context, model provider.LanguageModel, spe
 
 	tracing := langfuse.WithTracing(
 		langfuse.TraceName(titleBackfillAgentTraceName),
+		langfuse.SessionID(logging.CorrelationID(ctx)),
 		langfuse.Environment(logging.Environment()),
 		langfuse.OnFlushError(func(err error) {
-			zap.L().Error("langfuse: flush error", zap.Error(err))
+			logging.FromContext(ctx).Error("langfuse: flush error", zap.Error(err))
 		}),
 	)
 	system := goai.WithSystem(titleBackfillAgentSystemPrompt)

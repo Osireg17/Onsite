@@ -11,9 +11,9 @@ import (
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"github.com/osiobomighie/onsite/server/cmd/api/handlers"
+	"github.com/osiobomighie/onsite/server/internal/health"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/postgres"
@@ -70,15 +70,14 @@ func main() {
 	judge0Client := judge0.NewClient(judge0BaseURL, judge0APIKey)
 
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
+	r.Use(logging.CorrelateHTTP)
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
+	r.Get("/live", health.LivenessHandler)
+	r.Get("/health", health.LivenessHandler) // Compatibility alias; Railway must use /ready.
+	r.Get("/ready", health.ReadinessHandler(health.PostgresCheck(pool)))
 
 	api := handlers.NewAPI(r, os.Getenv("ENABLE_API_DOCS") == "true")
 	handlers.Register(api, handlers.Deps{

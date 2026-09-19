@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/submissions"
 	"go.uber.org/zap"
@@ -54,13 +55,13 @@ func RunTestsHandler(run runner) func(context.Context, *RunTestsInput) (*RunTest
 			case errors.Is(err, submissions.ErrInvalidFile):
 				return nil, huma.Error400BadRequest(err.Error())
 			case errors.Is(err, submissions.ErrGradingTimedOut):
-				zap.L().Error("grading timed out", zap.Error(err))
+				logging.FromContext(ctx).Error("grading timed out", zap.Error(err))
 				return nil, huma.Error502BadGateway("tests took too long to run")
 			case errors.Is(err, submissions.ErrGradingUnavailable):
-				zap.L().Error("grading unavailable", zap.Error(err))
+				logging.FromContext(ctx).Error("grading unavailable", zap.Error(err))
 				return nil, huma.Error502BadGateway("grading service unavailable, please retry")
 			default:
-				zap.L().Error("run tests failed", zap.Error(err))
+				logging.FromContext(ctx).Error("run tests failed", zap.Error(err))
 				return nil, huma.Error500InternalServerError("internal server error")
 			}
 		}

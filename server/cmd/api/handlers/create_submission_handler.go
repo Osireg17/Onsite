@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	authMiddleware "github.com/osiobomighie/onsite/server/internal/middleware"
 
+	"github.com/osiobomighie/onsite/server/internal/logging"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"github.com/osiobomighie/onsite/server/internal/submissions"
 	"go.uber.org/zap"
@@ -71,13 +72,13 @@ func CreateSubmissionHandler(creator submissionCreator) func(context.Context, *C
 			case errors.Is(err, submissions.ErrInvalidFile):
 				return nil, huma.Error400BadRequest(err.Error())
 			case errors.Is(err, submissions.ErrGradingTimedOut):
-				zap.L().Error("grading timed out", zap.Error(err))
+				logging.FromContext(ctx).Error("grading timed out", zap.Error(err))
 				return nil, huma.Error502BadGateway("tests took too long to run")
 			case errors.Is(err, submissions.ErrGradingUnavailable):
-				zap.L().Error("grading unavailable", zap.Error(err))
+				logging.FromContext(ctx).Error("grading unavailable", zap.Error(err))
 				return nil, huma.Error502BadGateway("grading service unavailable, please resubmit")
 			default:
-				zap.L().Error("create submission failed", zap.Error(err))
+				logging.FromContext(ctx).Error("create submission failed", zap.Error(err))
 				return nil, huma.Error500InternalServerError("internal server error")
 			}
 		}

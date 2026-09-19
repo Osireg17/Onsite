@@ -5,6 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/osiobomighie/onsite/server/internal/generation"
+	"github.com/osiobomighie/onsite/server/internal/logging"
 	authMiddleware "github.com/osiobomighie/onsite/server/internal/middleware"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"go.uber.org/zap"
@@ -71,7 +72,7 @@ func ListProblemsHandler(lister problemLister) func(context.Context, *ListProble
 
 		probs, total, err := lister(ctx, params)
 		if err != nil {
-			zap.L().Error("list problems failed", zap.Error(err))
+			logging.FromContext(ctx).Error("list problems failed", zap.Error(err))
 			return nil, huma.Error500InternalServerError("internal server error")
 		}
 		if probs == nil {

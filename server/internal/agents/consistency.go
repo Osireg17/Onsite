@@ -47,9 +47,10 @@ func CheckSpecCodeConsistency(ctx context.Context, model provider.LanguageModel,
 
 	tracing := langfuse.WithTracing(
 		langfuse.TraceName(consistencyAgentTraceName),
+		langfuse.SessionID(logging.CorrelationID(ctx)),
 		langfuse.Environment(logging.Environment()),
 		langfuse.OnFlushError(func(err error) {
-			zap.L().Error("langfuse: flush error", zap.Error(err))
+			logging.FromContext(ctx).Error("langfuse: flush error", zap.Error(err))
 		}),
 	)
 

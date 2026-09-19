@@ -1,4 +1,11 @@
 # Onsite
+
+## Service health checks
+
+`/live` (and the temporary compatibility alias `/health`) checks only whether a
+process can serve HTTP. Configure Railway health checks to call `/ready`:
+the API checks Postgres, the generator checks Postgres plus River, and the
+public webserver proxies API readiness.
 A LeetCode-style practice platform for codebase-orientation interviews: pick a problem, get dropped straight into an editor with a small multi-file codebase, fix/implement/extend against a read-only visible test suite, run tests, done. 
 
 ## Linting

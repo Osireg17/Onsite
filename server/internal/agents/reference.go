@@ -105,7 +105,7 @@ func GenerateReference(ctx context.Context, model provider.LanguageModel, seed g
 		}
 
 		lastConsistencyResult = consistency
-		zap.L().Warn("agents: reference implementation failed spec-code consistency check",
+		logging.FromContext(ctx).Warn("agents: reference implementation failed spec-code consistency check",
 			zap.Int("attempt", consistencyAttempt),
 			zap.Int("max_attempts", maxConsistencyRetries),
 			zap.Strings("mismatches", consistency.Mismatches),
@@ -125,6 +125,7 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 	currentPrompt := prompt
 	tracing := langfuse.WithTracing(
 		langfuse.TraceName(referenceAgentTraceName),
+		langfuse.SessionID(logging.CorrelationID(ctx)),
 		langfuse.Metadata(map[string]any{
 			"domain":     string(seed.Domain),
 			"task_types": string(seed.TaskTypes),
@@ -132,7 +133,7 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 		}),
 		langfuse.Environment(logging.Environment()),
 		langfuse.OnFlushError(func(err error) {
-			zap.L().Error("langfuse: flush error", zap.Error(err))
+			logging.FromContext(ctx).Error("langfuse: flush error", zap.Error(err))
 		}),
 	)
 
@@ -148,7 +149,7 @@ func generateReferenceWithShapeRetries(ctx context.Context, model provider.Langu
 		}
 
 		if shapeErr := validateShape(result.Files, result.Title); shapeErr != nil {
-			zap.L().Warn("agents: reference implementation response failed shape validation",
+			logging.FromContext(ctx).Warn("agents: reference implementation response failed shape validation",
 				zap.Int("attempt", attempt),
 				zap.Int("max_attempts", maxShapeRetries),
 				zap.Error(shapeErr),

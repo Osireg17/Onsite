@@ -21,15 +21,32 @@ func newStaticDir(t *testing.T) string {
 	return dir
 }
 
-func TestHandlerHealth(t *testing.T) {
+func TestHandlerLiveness(t *testing.T) {
 	h := NewHandler(&url.URL{Scheme: "http", Host: "unused.invalid"}, newStaticDir(t))
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/live", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	if rec.Body.String() != `{"status":"ok"}` {
 		t.Fatalf("body = %q", rec.Body.String())
+	}
+}
+
+func TestHandlerReadinessProxiesAPIStatus(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer upstream.Close()
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	NewHandler(target, newStaticDir(t)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
 	}
 }
 

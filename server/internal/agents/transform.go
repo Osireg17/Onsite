@@ -86,13 +86,14 @@ func GenerateTransform(ctx context.Context, model provider.LanguageModel, files 
 
 	tracing := langfuse.WithTracing(
 		langfuse.TraceName(transformAgentTraceName),
+		langfuse.SessionID(logging.CorrelationID(ctx)),
 		langfuse.Metadata(map[string]any{
 			"task_types": string(taskTypes),
 			"difficulty": string(difficulty),
 		}),
 		langfuse.Environment(logging.Environment()),
 		langfuse.OnFlushError(func(err error) {
-			zap.L().Error("langfuse: flush error", zap.Error(err))
+			logging.FromContext(ctx).Error("langfuse: flush error", zap.Error(err))
 		}),
 	)
 
@@ -108,7 +109,7 @@ func GenerateTransform(ctx context.Context, model provider.LanguageModel, files 
 		}
 
 		if shapeErr := validateTransformShape(result, sourcePaths, taskTypes); shapeErr != nil {
-			zap.L().Warn("agents: transform response failed shape validation",
+			logging.FromContext(ctx).Warn("agents: transform response failed shape validation",
 				zap.Int("attempt", attempt),
 				zap.Int("max_attempts", maxTransformShapeRetries),
 				zap.Error(shapeErr),

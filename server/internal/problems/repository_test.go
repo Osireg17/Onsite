@@ -366,3 +366,63 @@ func TestUpdateTitle_SetsTitleAndRemovesFromMissingList(t *testing.T) {
 		}
 	}
 }
+
+// insertTestSubmission seeds one submissions row for a user/problem and
+// registers its DELETE as a t.Cleanup (the problem's cascade would also remove
+// it, but an explicit delete keeps the row from outliving a test that reuses
+// the problem).
+func insertTestSubmission(t *testing.T, ctx context.Context, pool *pgxpool.Pool, problemID uuid.UUID, userID string, passed bool) {
+	t.Helper()
+	id := uuid.New()
+	_, err := pool.Exec(ctx,
+		`INSERT INTO submissions (id, user_id, problem_id, language, file_manifest, test_results, passed)
+		 VALUES ($1, $2, $3, 'python', '[]'::jsonb, '{}'::jsonb, $4)`,
+		id, userID, problemID, passed,
+	)
+	if err != nil {
+		t.Fatalf("inserting test submission: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM submissions WHERE id = $1`, id)
+	})
+}
+
+func solvedForProblem(t *testing.T, probs []Problem, id uuid.UUID) bool {
+	t.Helper()
+	for _, p := range probs {
+		if p.ID == id {
+			return p.Solved
+		}
+	}
+	t.Fatalf("problem %s not found in results", id)
+	return false
+}
+
+func TestListProblems_SolvedReflectsUsersPassingSubmission(t *testing.T) {
+	pool, ctx := newTestPool(t)
+	problemID := insertTestProblem(t, ctx, pool, "fintech", "easy")
+
+	// solver passed it; struggler only ever failed; onlooker never attempted it.
+	insertTestSubmission(t, ctx, pool, problemID, "user_solver", true)
+	insertTestSubmission(t, ctx, pool, problemID, "user_struggler", false)
+
+	cases := map[string]struct {
+		userID string
+		want   bool
+	}{
+		"passing submission marks solved":      {"user_solver", true},
+		"only-failing submissions is unsolved": {"user_struggler", false},
+		"no submissions is unsolved":           {"user_onlooker", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			probs, _, err := ListProblems(ctx, pool, ListParams{Limit: 100, UserID: tc.userID})
+			if err != nil {
+				t.Fatalf("ListProblems failed: %v", err)
+			}
+			if got := solvedForProblem(t, probs, problemID); got != tc.want {
+				t.Errorf("solved = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

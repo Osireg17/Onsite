@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { CircleCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -236,7 +237,13 @@ export function ProblemBrowse({
                             {getDomainLabel(problem.domain)}
                           </CardDescription>
                         ) : null}
-                        <CardAction>
+                        <CardAction className="flex items-center gap-2">
+                          {problem.solved ? (
+                            <CircleCheck
+                              className="size-5 shrink-0 text-pass"
+                              aria-label="Completed"
+                            />
+                          ) : null}
                           <Badge
                             variant="outline"
                             className={cn(

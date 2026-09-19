@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { SubmissionResult } from '@/lib/types'
+import type { TestRunResult } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import {
   Collapsible,
@@ -10,7 +10,7 @@ import {
 import { ResultsPanel } from './ResultsPanel'
 
 interface ResultsDrawerProps {
-  result: SubmissionResult | null
+  result: TestRunResult | null
   isSubmitting: boolean
   open: boolean
   onToggle: () => void
@@ -62,7 +62,7 @@ export function ResultsDrawer({
  * outcome on its own.
  */
 function ResultsSummary(props: {
-  result: SubmissionResult | null
+  result: TestRunResult | null
   isSubmitting: boolean
 }): ReactNode {
   const { result, isSubmitting } = props

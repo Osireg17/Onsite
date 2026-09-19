@@ -35,6 +35,7 @@ type Deps struct {
 	GetProblem            problemFetcher
 	ListSubmissionHistory submissionHistoryLister
 	CreateSubmission      submissionCreator
+	RunTests              runner
 }
 
 type authFactory func(huma.API) func(huma.Context, func(huma.Context))
@@ -90,4 +91,14 @@ func register(api huma.API, d Deps, auth authFactory) {
 		DefaultStatus: http.StatusCreated,
 		Errors:        []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound, http.StatusBadGateway},
 	}, auth), CreateSubmissionHandler(d.CreateSubmission))
+
+	huma.Register(api, secure(api, huma.Operation{
+		OperationID: "run-tests",
+		Method:      http.MethodPost,
+		Path:        "/runs",
+		Summary:     "Run tests",
+		Description: "Grades the submitted files against the problem's canonical tests without persisting the attempt. Use this while iterating; use create-submission to finalize.",
+		Tags:        []string{"submissions"},
+		Errors:      []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound, http.StatusBadGateway},
+	}, auth), RunTestsHandler(d.RunTests))
 }

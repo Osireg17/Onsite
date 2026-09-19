@@ -71,6 +71,9 @@ const submission = {
 function visitWorkspace() {
   cy.intercept('GET', `**/api/problems/${PROBLEM_ID}`, problem).as('getProblem')
   cy.intercept('POST', '**/api/submissions', submission).as('submit')
+  // Run Tests grades ephemerally against /runs; the body is a subset of a
+  // submission, so the same stub renders identically in the drawer.
+  cy.intercept('POST', '**/api/runs', submission).as('run')
 
   cy.visit('/')
   signInTestUser()
@@ -163,7 +166,7 @@ describe('problem workspace layout', () => {
 
   it('opens the drawer on run and reports the score in the header bar', () => {
     cy.contains('button', 'Run Tests').click()
-    cy.wait('@submit')
+    cy.wait('@run')
 
     cy.contains('button', 'Test Results').should(
       'have.attr',
@@ -177,7 +180,7 @@ describe('problem workspace layout', () => {
 
   it('caps the open drawer so it cannot crowd out the editor', () => {
     cy.contains('button', 'Run Tests').click()
-    cy.wait('@submit')
+    cy.wait('@run')
 
     cy.get('[data-testid="results-drawer"]').then(($drawer) => {
       const height = $drawer[0].getBoundingClientRect().height
@@ -201,7 +204,7 @@ describe('problem workspace layout', () => {
 
   it('collapses the drawer again on a second click', () => {
     cy.contains('button', 'Run Tests').click()
-    cy.wait('@submit')
+    cy.wait('@run')
     cy.contains('test_reserve_case_1').should('be.visible')
 
     cy.contains('button', 'Test Results').click()

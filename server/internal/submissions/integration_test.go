@@ -172,6 +172,49 @@ func TestSubmit_FullHappyPath(t *testing.T) {
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM submissions WHERE id = $1`, sub.ID) })
 }
 
+func TestRun_ReturnsErrNotFoundForMissingProblem(t *testing.T) {
+	pool, ctx := newTestPool(t)
+
+	_, err := Run(ctx, pool, nil, nil, uuid.New(), nil)
+	if !errors.Is(err, problems.ErrNotFound) {
+		t.Fatalf("expected problems.ErrNotFound, got %v", err)
+	}
+}
+
+func TestRun_GradesWithoutPersisting(t *testing.T) {
+	manifest := []problems.ManifestEntry{
+		{Path: "main.py", Role: problems.RoleStarter, ObjectKey: "starter/main.py"},
+		{Path: "test_main.py", Role: problems.RoleTest, ObjectKey: "test/test_main.py"},
+	}
+	pool, ctx := newTestPool(t)
+	problemID := insertTestProblemWithVariant(t, ctx, pool, manifest)
+
+	bucket := newFakeBucket(t, map[string][]byte{
+		"test/test_main.py": []byte("from main import add\n"),
+	})
+	judge0Client := newFakeJudge0(t, 3, "Accepted", "PASS test_main.py::test_add\n")
+
+	result, err := Run(ctx, pool, bucket, judge0Client, problemID, []CandidateFile{
+		{Path: "main.py", Content: "def add(a, b):\n    return a + b\n"},
+	})
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if !result.Passed {
+		t.Errorf("expected Passed=true, got %+v", result)
+	}
+
+	// The defining property of Run: it must leave no submissions row behind, so
+	// nothing enters history and no problem is marked completed by iterating.
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM submissions WHERE problem_id = $1`, problemID).Scan(&count); err != nil {
+		t.Fatalf("counting submissions: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("expected Run to persist nothing, found %d submission rows", count)
+	}
+}
+
 func insertHistorySubmission(t *testing.T, ctx context.Context, pool *pgxpool.Pool, userID string, problemID uuid.UUID, passed bool, createdAt time.Time) uuid.UUID {
 	t.Helper()
 	id := uuid.New()

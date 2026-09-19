@@ -198,6 +198,8 @@ components:
         id:
           format: uuid
           type: string
+        solved:
+          type: boolean
         task_types:
           type: string
         title:
@@ -209,6 +211,7 @@ components:
         - difficulty
         - title
         - created_at
+        - solved
       type: object
     ProblemFile:
       additionalProperties: false
@@ -228,6 +231,39 @@ components:
         - path
         - content
         - role
+      type: object
+    RunTestsRequest:
+      additionalProperties: false
+      properties:
+        files:
+          items:
+            $ref: "#/components/schemas/SubmissionFile"
+          type: array
+        problem_id:
+          format: uuid
+          type: string
+      required:
+        - problem_id
+        - files
+      type: object
+    RunTestsResponse:
+      additionalProperties: false
+      properties:
+        cases:
+          items:
+            $ref: "#/components/schemas/TestCaseResult"
+          type: array
+        passed:
+          type: boolean
+        status:
+          type: string
+        status_description:
+          type: string
+      required:
+        - status
+        - status_description
+        - passed
+        - cases
       type: object
     SubmissionFile:
       additionalProperties: false
@@ -481,6 +517,64 @@ paths:
       security:
         - bearer: []
       summary: List submission history
+      tags:
+        - submissions
+  /runs:
+    post:
+      description: Grades the submitted files against the problem's canonical tests without persisting the attempt. Use this while iterating; use create-submission to finalize.
+      operationId: run-tests
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunTestsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunTestsResponse"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "502":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Gateway
+      security:
+        - bearer: []
+      summary: Run tests
       tags:
         - submissions
   /submissions:

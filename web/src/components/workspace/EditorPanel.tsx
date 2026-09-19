@@ -14,12 +14,14 @@ interface EditorPanelProps {
   files: ProblemFile[]
   activeFile: string
   fileContents: Record<string, string>
+  isRunning: boolean
   isSubmitting: boolean
   sidebarCollapsed: boolean
   settings: EditorSettings
   onFileSelect: (path: string) => void
   onFileChange: (path: string, value: string) => void
   onRun: () => void
+  onSubmit: () => void
   onExpandSidebar: () => void
   onSettingsChange: (patch: Partial<EditorSettings>) => void
 }
@@ -28,15 +30,20 @@ export function EditorPanel({
   files,
   activeFile,
   fileContents,
+  isRunning,
   isSubmitting,
   sidebarCollapsed,
   settings,
   onFileSelect,
   onFileChange,
   onRun,
+  onSubmit,
   onExpandSidebar,
   onSettingsChange,
 }: EditorPanelProps) {
+  // Disable both actions while either is in flight so a candidate can't fire a
+  // second grade — or a Submit — on top of one already running.
+  const isBusy = isRunning || isSubmitting
   // source = reference solution — hidden from candidates; spec = rendered in sidebar
   const editorFiles = files.filter(
     (f) => f.role !== 'spec' && f.role !== 'source',
@@ -105,18 +112,35 @@ export function EditorPanel({
 
         <SettingsPopover settings={settings} onChange={onSettingsChange} />
 
+        {/* Run Tests iterates (ephemeral); Submit finalizes (persists + can
+            mark the problem completed). Submit is the primary action, so Run
+            reads as the quieter, secondary one. */}
         <button
           type="button"
-          disabled={isSubmitting}
+          disabled={isBusy}
           onClick={onRun}
           className={cn(
+            'ml-2 shrink-0 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors',
+            isBusy
+              ? 'cursor-not-allowed border-border bg-muted text-muted-foreground'
+              : 'border-border bg-background text-foreground hover:bg-muted',
+          )}
+        >
+          {isRunning ? 'Running…' : 'Run Tests'}
+        </button>
+
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={onSubmit}
+          className={cn(
             'mx-2 shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-            isSubmitting
+            isBusy
               ? 'cursor-not-allowed bg-primary/50 text-primary-foreground'
               : 'bg-primary text-primary-foreground hover:bg-primary/90',
           )}
         >
-          {isSubmitting ? 'Running…' : 'Run Tests'}
+          {isSubmitting ? 'Submitting…' : 'Submit'}
         </button>
       </div>
 

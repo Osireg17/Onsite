@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
   useProblem,
+  useRunTests,
   useSubmitCode,
   useSubmissionHistory,
 } from '@/lib/queries/problems'
@@ -11,7 +12,7 @@ import { ErrorState } from '@/components/states/ErrorState'
 import { toast } from '@/components/ui/toast'
 import { Spinner } from '@/components/ui/spinner'
 import { ApiError } from '@/lib/api'
-import type { ProblemDetail, UUID, SubmissionResult } from '@/lib/types'
+import type { ProblemDetail, UUID, TestRunResult } from '@/lib/types'
 
 const SUBMISSION_ERROR_FALLBACK =
   "We couldn't submit your code. Please try again."
@@ -84,13 +85,15 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   )
   const [sidebarView, setSidebarView] = useState<SidebarView>('problem')
   const [submissionResult, setSubmissionResult] =
-    useState<SubmissionResult | null>(null)
+    useState<TestRunResult | null>(null)
+  const [isRunning, setIsRunning] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const [resultsOpen, setResultsOpen] = useState(false)
 
   const [historyPage, setHistoryPage] = useState(1)
 
+  const { mutate: runTests } = useRunTests()
   const { mutate: submitCode } = useSubmitCode()
 
   const history = useSubmissionHistory(
@@ -102,35 +105,59 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   const specContent =
     problem.files.find((file) => file.role === 'spec')?.content ?? ''
 
-  function handleRun() {
-    // Collect only starter files — test files are read-only and already on the server
-    const files = Object.entries(fileContents)
+  // Only starter files are editable and sent to the server — test files are
+  // read-only and already there. Shared by both Run and Submit.
+  function collectStarterFiles() {
+    return Object.entries(fileContents)
       .filter(([path]) => {
         const meta = problem.files.find((file) => file.path === path)
         return meta?.role === 'starter'
       })
       .map(([path, content]) => ({ path, content }))
+  }
 
+  function showGradingError(error: unknown, title: string) {
+    setSubmissionResult(null)
+    toast.add({
+      type: 'error',
+      title,
+      description: getSubmissionErrorDescription(error),
+    })
+  }
+
+  // Run Tests: grade and show results without saving. Nothing enters history
+  // and the problem is never marked completed, even if every test passes.
+  function handleRun() {
+    setSubmissionResult(null)
+    setIsRunning(true)
+    setResultsOpen(true)
+
+    runTests(
+      { problem_id: problem.id, files: collectStarterFiles() },
+      {
+        onSuccess: (result) => setSubmissionResult(result),
+        onError: (error) => showGradingError(error, 'Run failed'),
+        onSettled: () => setIsRunning(false),
+      },
+    )
+  }
+
+  // Submit: grade, persist the attempt (it appears in history), and — when it
+  // passes — mark the problem completed. useSubmitCode refreshes the history
+  // and problems-list caches on success.
+  function handleSubmit() {
     setSubmissionResult(null)
     setIsSubmitting(true)
     setResultsOpen(true)
 
     submitCode(
-      { problem_id: problem.id, files },
+      { problem_id: problem.id, files: collectStarterFiles() },
       {
         onSuccess: (result) => {
           setSubmissionResult(result)
           setHistoryPage(1)
         },
-        onError: (error) => {
-          setSubmissionResult(null)
-
-          toast.add({
-            type: 'error',
-            title: 'Submission failed',
-            description: getSubmissionErrorDescription(error),
-          })
-        },
+        onError: (error) => showGradingError(error, 'Submission failed'),
         onSettled: () => setIsSubmitting(false),
       },
     )
@@ -145,6 +172,7 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
         fileContents={fileContents}
         sidebarView={sidebarView}
         submissionResult={submissionResult}
+        isRunning={isRunning}
         isSubmitting={isSubmitting}
         resultsOpen={resultsOpen}
         history={{
@@ -162,6 +190,7 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
           setFileContents((prev) => ({ ...prev, [path]: value }))
         }
         onRun={handleRun}
+        onSubmit={handleSubmit}
         onResultsToggle={() => setResultsOpen((v) => !v)}
       />
     </div>

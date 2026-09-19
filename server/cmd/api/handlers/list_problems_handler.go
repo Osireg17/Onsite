@@ -5,6 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/osiobomighie/onsite/server/internal/generation"
+	authMiddleware "github.com/osiobomighie/onsite/server/internal/middleware"
 	"github.com/osiobomighie/onsite/server/internal/problems"
 	"go.uber.org/zap"
 )
@@ -54,7 +55,11 @@ type ListProblemsOutput struct {
 
 func ListProblemsHandler(lister problemLister) func(context.Context, *ListProblemsInput) (*ListProblemsOutput, error) {
 	return func(ctx context.Context, in *ListProblemsInput) (*ListProblemsOutput, error) {
-		params := problems.ListParams{Limit: in.Limit, Offset: in.Offset}
+		userID, ok := authMiddleware.UserIDFromContext(ctx)
+		if !ok {
+			return nil, huma.Error401Unauthorized("unauthorized")
+		}
+		params := problems.ListParams{Limit: in.Limit, Offset: in.Offset, UserID: userID}
 		if in.Difficulty != "" {
 			d := string(in.Difficulty)
 			params.Difficulty = &d

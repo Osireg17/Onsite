@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import type { SubmissionResult, TestCaseResult } from '@/lib/types'
+import type { TestRunResult, TestCaseResult } from '@/lib/types'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/accordion'
 
 interface ResultsPanelProps {
-  result: SubmissionResult | null
+  result: TestRunResult | null
   isSubmitting: boolean
 }
 

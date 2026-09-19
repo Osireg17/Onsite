@@ -219,6 +219,31 @@ describe('problem workspace layout', () => {
     cy.contains('11 / 14 tests passed').should('be.visible')
   })
 
+  it('keeps the candidate edits after a full page reload', () => {
+    const marker = 'reservedmarker123'
+
+    // Click to focus the editor, then type into Monaco's hidden input textarea
+    // with force (it is off-screen) and a generous timeout (the Monaco bundle
+    // loads from a CDN, so the textarea can appear a beat after .monaco-editor).
+    cy.get('[data-testid="editor-pane"] .monaco-editor')
+      .should('be.visible')
+      .click()
+    cy.get('[data-testid="editor-pane"] textarea', { timeout: 30_000 })
+      .first()
+      .type(marker, { force: true, delay: 0 })
+    cy.get('[data-testid="editor-pane"]').contains(marker).should('be.visible')
+
+    // Let the debounced write land; the beforeunload flush is the backstop.
+    cy.wait(700)
+    cy.reload()
+
+    cy.wait('@getProblem')
+    cy.get('[data-testid="editor-pane"] .monaco-editor', {
+      timeout: 30_000,
+    }).should('be.visible')
+    cy.get('[data-testid="editor-pane"]').contains(marker).should('be.visible')
+  })
+
   it('relayouts the editor when the sidebar is collapsed', () => {
     // .overflow-guard is Monaco's own viewport element, so its width reflects
     // what Monaco believes its size to be — not merely the container's size.

@@ -1,11 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useUser } from '@clerk/react'
 import {
   useProblem,
   useRunTests,
   useSubmitCode,
   useSubmissionHistory,
 } from '@/lib/queries/problems'
+import { loadInitialContents, useCodeDraft } from '@/hooks/useCodeDraft'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import type { SidebarView } from '@/components/workspace/Sidebar'
 import { ErrorState } from '@/components/states/ErrorState'
@@ -86,8 +88,14 @@ function WorkspacePage() {
 }
 
 function Workspace({ problem }: { problem: ProblemDetail }) {
+  // Rendered inside problems.tsx's <Show when="signed-in"> gate, so the user is
+  // always present here; the ?? '' fallback just seeds from the server copy in
+  // the impossible case that it is not.
+  const { user } = useUser()
+  const userId = user?.id ?? ''
+
   const [fileContents, setFileContents] = useState<Record<string, string>>(() =>
-    Object.fromEntries(problem.files.map((file) => [file.path, file.content])),
+    loadInitialContents(userId, problem.id, problem.files),
   )
   const [activeFile, setActiveFile] = useState<string>(
     () => problem.files.find((file) => file.role === 'starter')?.path ?? '',
@@ -104,6 +112,13 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
 
   const { mutate: runTests } = useRunTests()
   const { mutate: submitCode } = useSubmitCode()
+
+  const { clearForPass } = useCodeDraft({
+    userId,
+    problemId: problem.id,
+    files: problem.files,
+    fileContents,
+  })
 
   const history = useSubmissionHistory(
     problem.id,
@@ -165,6 +180,9 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
         onSuccess: (result) => {
           setSubmissionResult(result)
           setHistoryPage(1)
+          // Once the candidate has a passing submission the draft is no longer
+          // needed — clear it so reopening the problem shows the starter stub.
+          if (result.passed) clearForPass()
         },
         onError: (error) => showGradingError(error, 'Submission failed'),
         onSettled: () => setIsSubmitting(false),

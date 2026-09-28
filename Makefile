@@ -12,7 +12,7 @@ migrate-create:
 	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(name)
 
 generate:
-	cd server && go run ./cmd/openapi -o ../openapi.yaml
+	cd server && go run ./cmd/openapi -o ../openapi.yaml -admin-o ../openapi-admin.yaml
 	cd web && yarn generate:api
 
 check-generated:

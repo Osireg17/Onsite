@@ -1,2 +1,3 @@
 src/routeTree.gen.ts
 src/lib/api-schema.gen.ts
+src/lib/admin-schema.gen.ts

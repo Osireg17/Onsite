@@ -1,6 +1,6 @@
 // Package webserver serves the built frontend and reverse-proxies API calls
 // through the same origin, so the browser never makes a cross-origin request
-// and the api service never needs a public domain or CORS.
+// and neither the api nor the admin service needs a public domain or CORS.
 package webserver
 
 import (
@@ -15,7 +15,9 @@ import (
 	"github.com/osiobomighie/onsite/server/internal/logging"
 )
 
-func NewHandler(apiTarget *url.URL, staticDir string) http.Handler {
+// NewHandler routes /api/* to apiTarget and /admin-api/* to adminTarget, each
+// with its prefix stripped, and serves the SPA for everything else.
+func NewHandler(apiTarget, adminTarget *url.URL, staticDir string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(logging.CorrelateHTTP)
 
@@ -25,6 +27,7 @@ func NewHandler(apiTarget *url.URL, staticDir string) http.Handler {
 	proxy := httputil.NewSingleHostReverseProxy(apiTarget)
 	r.Get("/ready", proxy.ServeHTTP)
 	r.Handle("/api/*", http.StripPrefix("/api", proxy))
+	r.Handle("/admin-api/*", http.StripPrefix("/admin-api", httputil.NewSingleHostReverseProxy(adminTarget)))
 
 	r.Handle("/*", spaFileServer(staticDir))
 

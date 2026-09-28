@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/react'
 import { ClerkOfflineError } from '@clerk/react/errors'
 import createClient from 'openapi-fetch'
 import type { components, paths } from './api-schema.gen'
+import type { paths as adminPaths } from './admin-schema.gen'
 
 export class ApiError extends Error {
   readonly status: number
@@ -38,16 +39,20 @@ export function unwrap<T>(result: {
   return result.data as T
 }
 
-export function useApiClient() {
+// The admin service is only ever reached through the web server's same-origin
+// /admin-api proxy (the Vite dev proxy mirrors it), so there is no env var.
+const ADMIN_API_BASE_URL = '/admin-api'
+
+// Builds an openapi-fetch client that attaches the current Clerk session token
+// to every request. Both the candidate and admin clients share it, so the
+// offline handling lives in one place.
+function useAuthedClient<Paths extends object>(baseUrl: string) {
   const { getToken } = useAuth()
 
   return useMemo(() => {
-    const baseUrl = new URL(
-      import.meta.env.VITE_API_BASE_URL,
-      window.location.origin,
-    ).href
-
-    const client = createClient<paths>({ baseUrl })
+    const client = createClient<Paths>({
+      baseUrl: new URL(baseUrl, window.location.origin).href,
+    })
 
     client.use({
       async onRequest({ request }) {
@@ -74,5 +79,13 @@ export function useApiClient() {
     })
 
     return client
-  }, [getToken])
+  }, [baseUrl, getToken])
+}
+
+export function useApiClient() {
+  return useAuthedClient<paths>(import.meta.env.VITE_API_BASE_URL)
+}
+
+export function useAdminClient() {
+  return useAuthedClient<adminPaths>(ADMIN_API_BASE_URL)
 }

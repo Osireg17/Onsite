@@ -92,7 +92,12 @@ export function Sidebar({
               '[&_h3_code]:break-all [&_h3_code]:font-normal',
               // Tighter paragraph and list rhythm
               '[&_p]:my-2 [&_p]:leading-relaxed',
-              '[&_li]:my-0.5',
+              '[&_li]:my-1.5 [&_li]:leading-relaxed',
+              // Inline code as a subtle chip: drop typography's literal backticks
+              // and bold weight, and let long signatures wrap
+              '[&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5',
+              '[&_:not(pre)>code]:text-[0.8em] [&_:not(pre)>code]:font-normal [&_:not(pre)>code]:break-words [&_:not(pre)>code]:box-decoration-clone',
+              '[&_:not(pre)>code]:before:content-none [&_:not(pre)>code]:after:content-none',
               // Compact tables
               '[&_table]:text-xs',
             )}

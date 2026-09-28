@@ -3,19 +3,29 @@ import { fileURLToPath } from 'node:url'
 import openapiTS, { astToString } from 'openapi-typescript'
 import ts from 'typescript'
 
-const spec = new URL('../../openapi.yaml', import.meta.url)
-const out = fileURLToPath(
-  new URL('../src/lib/api-schema.gen.ts', import.meta.url),
-)
-
-const ast = await openapiTS(spec, {
-  transform(schemaObject) {
-    if (schemaObject.format === 'uuid') {
-      return ts.factory.createTypeReferenceNode('UUID')
-    }
+// One typed client per service: the candidate API and the admin API each have
+// their own committed spec and generated schema.
+const targets = [
+  { spec: '../../openapi.yaml', out: '../src/lib/api-schema.gen.ts' },
+  {
+    spec: '../../openapi-admin.yaml',
+    out: '../src/lib/admin-schema.gen.ts',
   },
-})
+]
 
 const header = "import type { UUID } from './types'\n\n"
 
-writeFileSync(out, header + astToString(ast))
+for (const target of targets) {
+  const ast = await openapiTS(new URL(target.spec, import.meta.url), {
+    transform(schemaObject) {
+      if (schemaObject.format === 'uuid') {
+        return ts.factory.createTypeReferenceNode('UUID')
+      }
+    },
+  })
+
+  writeFileSync(
+    fileURLToPath(new URL(target.out, import.meta.url)),
+    header + astToString(ast),
+  )
+}

@@ -3,7 +3,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
-GENERATED="openapi.yaml web/src/lib/api-schema.gen.ts"
+GENERATED="openapi.yaml openapi-admin.yaml web/src/lib/api-schema.gen.ts web/src/lib/admin-schema.gen.ts"
 
 make generate
 

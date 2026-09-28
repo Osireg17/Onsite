@@ -9,6 +9,8 @@ import (
 	"testing"
 )
 
+var unusedTarget = &url.URL{Scheme: "http", Host: "unused.invalid"}
+
 func newStaticDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -22,7 +24,7 @@ func newStaticDir(t *testing.T) string {
 }
 
 func TestHandlerLiveness(t *testing.T) {
-	h := NewHandler(&url.URL{Scheme: "http", Host: "unused.invalid"}, newStaticDir(t))
+	h := NewHandler(unusedTarget, unusedTarget, newStaticDir(t))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/live", nil))
 	if rec.Code != http.StatusOK {
@@ -44,14 +46,14 @@ func TestHandlerReadinessProxiesAPIStatus(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	NewHandler(target, newStaticDir(t)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	NewHandler(target, unusedTarget, newStaticDir(t)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
 	}
 }
 
 func TestHandlerServesRealFile(t *testing.T) {
-	h := NewHandler(&url.URL{Scheme: "http", Host: "unused.invalid"}, newStaticDir(t))
+	h := NewHandler(unusedTarget, unusedTarget, newStaticDir(t))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app.js", nil))
 	if rec.Code != http.StatusOK {
@@ -66,7 +68,7 @@ func TestHandlerServesRealFile(t *testing.T) {
 // index.html so TanStack Router's client-side routing can take over —
 // otherwise refreshing on e.g. /problems/123 404s instead of loading the app.
 func TestHandlerFallsBackToIndexForUnknownPath(t *testing.T) {
-	h := NewHandler(&url.URL{Scheme: "http", Host: "unused.invalid"}, newStaticDir(t))
+	h := NewHandler(unusedTarget, unusedTarget, newStaticDir(t))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/problems/123", nil))
 	if rec.Code != http.StatusOK {
@@ -92,7 +94,7 @@ func TestHandlerStripsAPIPrefixWhenProxying(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHandler(target, newStaticDir(t))
+	h := NewHandler(target, unusedTarget, newStaticDir(t))
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/problems/123", nil))
@@ -102,5 +104,53 @@ func TestHandlerStripsAPIPrefixWhenProxying(t *testing.T) {
 	}
 	if gotPath != "/problems/123" {
 		t.Fatalf("upstream saw path %q, want /problems/123", gotPath)
+	}
+}
+
+// /admin-api/* must reach the admin target, not the api target, with the
+// "/admin-api" prefix stripped.
+func TestHandlerRoutesAdminAPIToAdminTarget(t *testing.T) {
+	var apiHit bool
+	apiUpstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { apiHit = true }))
+	defer apiUpstream.Close()
+	var gotPath string
+	adminUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer adminUpstream.Close()
+
+	apiTarget, err := url.Parse(apiUpstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminTarget, err := url.Parse(adminUpstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(apiTarget, adminTarget, newStaticDir(t))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin-api/generate", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if gotPath != "/generate" {
+		t.Fatalf("admin upstream saw path %q, want /generate", gotPath)
+	}
+	if apiHit {
+		t.Fatal("/admin-api/* must not reach the api service")
+	}
+}
+
+// The SPA's own /admin page is a client-side route, distinct from the
+// /admin-api proxy, so it must still get the index.html shell.
+func TestHandlerServesSPAForAdminPage(t *testing.T) {
+	h := NewHandler(unusedTarget, unusedTarget, newStaticDir(t))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "<html>spa shell</html>" {
+		t.Fatalf("status = %d body = %q, want the index.html shell", rec.Code, rec.Body.String())
 	}
 }

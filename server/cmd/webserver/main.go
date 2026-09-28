@@ -35,6 +35,19 @@ func main() {
 		zap.L().Fatal("invalid API_PRIVATE_DOMAIN", zap.Error(err))
 	}
 
+	adminHost := os.Getenv("ADMIN_PRIVATE_DOMAIN")
+	if adminHost == "" {
+		zap.L().Fatal("ADMIN_PRIVATE_DOMAIN is required")
+	}
+	adminPort := os.Getenv("ADMIN_PRIVATE_PORT")
+	if adminPort == "" {
+		adminPort = "3002" // cmd/admin/config.go's own PORT fallback
+	}
+	adminTarget, err := url.Parse("http://" + adminHost + ":" + adminPort)
+	if err != nil {
+		zap.L().Fatal("invalid ADMIN_PRIVATE_DOMAIN", zap.Error(err))
+	}
+
 	staticDir := os.Getenv("STATIC_DIR")
 	if staticDir == "" {
 		staticDir = "web/dist" // relative to the repo root the build runs from
@@ -45,7 +58,7 @@ func main() {
 		port = "8080"
 	}
 
-	srv := &http.Server{Addr: ":" + port, Handler: webserver.NewHandler(apiTarget, staticDir)}
+	srv := &http.Server{Addr: ":" + port, Handler: webserver.NewHandler(apiTarget, adminTarget, staticDir)}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -56,7 +69,7 @@ func main() {
 		}
 	}()
 
-	zap.L().Info("webserver listening", zap.String("port", port), zap.String("api_target", apiTarget.String()))
+	zap.L().Info("webserver listening", zap.String("port", port), zap.String("api_target", apiTarget.String()), zap.String("admin_target", adminTarget.String()))
 	<-ctx.Done()
 
 	zap.L().Info("shutting down webserver")

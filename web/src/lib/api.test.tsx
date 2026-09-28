@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClerkOfflineError } from '@clerk/react/errors'
-import { ApiError, unwrap, useApiClient } from './api'
+import { ApiError, unwrap, useAdminClient, useApiClient } from './api'
 
 const { mockGetToken } = vi.hoisted(() => ({
   mockGetToken: vi.fn(),
@@ -101,6 +101,36 @@ describe('useApiClient', () => {
     expect(new URL(sentRequest().url).searchParams.has('difficulty')).toBe(
       false,
     )
+  })
+})
+
+describe('useAdminClient', () => {
+  beforeEach(() => {
+    mockGetToken.mockReset()
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  it('targets the same-origin /admin-api proxy with the Clerk token', async () => {
+    mockGetToken.mockResolvedValue('session-token')
+    vi.mocked(fetch).mockResolvedValue(json({ data: [] }))
+    const { result } = renderHook(() => useAdminClient())
+
+    await act(() => result.current.GET('/runs'))
+
+    expect(new URL(sentRequest().url).pathname).toBe('/admin-api/runs')
+    expect(sentRequest().headers.get('Authorization')).toBe(
+      'Bearer session-token',
+    )
+  })
+
+  it('does not send an unauthenticated request when Clerk is offline', async () => {
+    mockGetToken.mockRejectedValue(new ClerkOfflineError('offline'))
+    const { result } = renderHook(() => useAdminClient())
+
+    await expect(act(() => result.current.GET('/runs'))).rejects.toMatchObject({
+      status: 0,
+    })
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
 

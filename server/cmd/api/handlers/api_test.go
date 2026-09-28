@@ -68,7 +68,7 @@ func TestEveryOperationDeclaresSecurity(t *testing.T) {
 			continue
 		}
 		if len(op.Security) == 0 {
-			t.Errorf("%s declares no security requirement; wrap it with secure() or add it to publicOperations", name)
+			t.Errorf("%s declares no security requirement; wrap it with middleware.Secure() or add it to publicOperations", name)
 		}
 	}
 }

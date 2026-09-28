@@ -147,6 +147,45 @@ func ListNonTerminalRuns(ctx context.Context, pool *pgxpool.Pool) ([]Run, error)
 	return runs, nil
 }
 
+// ListRuns returns one page of runs, newest first, plus the total run count.
+// It is the operator-facing history view; the id tiebreak keeps the order
+// stable when created_at ties, so offset pages don't skip or repeat rows.
+//
+// Preconditions:
+//   - limit > 0
+//   - offset >= 0
+func ListRuns(ctx context.Context, pool *pgxpool.Pool, limit, offset int) ([]Run, int, error) {
+	var total int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM generation_runs`).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("generator: listing runs: counting: %w", err)
+	}
+
+	rows, err := pool.Query(ctx, `
+		SELECT id, correlation_id, river_job_id, status, domain, task_types, difficulty,
+		       qa_reasons, qa_categories, failure, problem_id,
+		       created_at, started_at, finished_at
+		FROM generation_runs
+		ORDER BY created_at DESC, id DESC
+		LIMIT $1 OFFSET $2`, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("generator: listing runs: querying: %w", err)
+	}
+	defer rows.Close()
+
+	runs := make([]Run, 0)
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		runs = append(runs, run)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("generator: listing runs: iterating rows: %w", err)
+	}
+	return runs, total, nil
+}
+
 // MarkRunning records both the sampled seed and the start of pipeline work.
 func MarkRunning(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, seed generation.SeedParams) error {
 	return updateActiveRun(ctx, pool, runID, `

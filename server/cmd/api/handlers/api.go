@@ -9,8 +9,6 @@ import (
 	"github.com/osiobomighie/onsite/server/internal/middleware"
 )
 
-const bearerScheme = "bearer"
-
 func NewAPI(r chi.Router, docsEnabled bool) huma.API {
 	return humachi.New(r, apiConfig(docsEnabled))
 }
@@ -20,7 +18,7 @@ func apiConfig(docsEnabled bool) huma.Config {
 	cfg.Info.Description = "Candidate-facing API for the Codewalk practice platform."
 	cfg.CreateHooks = nil
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
-		bearerScheme: {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
+		middleware.BearerScheme: {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
 	}
 	if !docsEnabled {
 		cfg.DocsPath = ""
@@ -38,20 +36,14 @@ type Deps struct {
 	RunTests              runner
 }
 
-type authFactory func(huma.API) func(huma.Context, func(huma.Context))
-
-func secure(api huma.API, op huma.Operation, auth authFactory) huma.Operation {
-	op.Security = []map[string][]string{{bearerScheme: {}}}
-	op.Middlewares = append(op.Middlewares, auth(api))
-	return op
-}
+type authFactory = middleware.AuthFactory
 
 func Register(api huma.API, d Deps) {
 	register(api, d, middleware.RequireAuth)
 }
 
 func register(api huma.API, d Deps, auth authFactory) {
-	huma.Register(api, secure(api, huma.Operation{
+	huma.Register(api, middleware.Secure(api, huma.Operation{
 		OperationID: "list-problems",
 		Method:      http.MethodGet,
 		Path:        "/problems",
@@ -61,7 +53,7 @@ func register(api huma.API, d Deps, auth authFactory) {
 		Errors:      []int{http.StatusUnauthorized},
 	}, auth), ListProblemsHandler(d.ListProblems))
 
-	huma.Register(api, secure(api, huma.Operation{
+	huma.Register(api, middleware.Secure(api, huma.Operation{
 		OperationID: "get-problem",
 		Method:      http.MethodGet,
 		Path:        "/problems/{id}",
@@ -71,7 +63,7 @@ func register(api huma.API, d Deps, auth authFactory) {
 		Errors:      []int{http.StatusUnauthorized, http.StatusNotFound},
 	}, auth), GetProblemHandler(d.GetProblem))
 
-	huma.Register(api, secure(api, huma.Operation{
+	huma.Register(api, middleware.Secure(api, huma.Operation{
 		OperationID: "list-submission-history",
 		Method:      http.MethodGet,
 		Path:        "/problems/{id}/submissions",
@@ -81,7 +73,7 @@ func register(api huma.API, d Deps, auth authFactory) {
 		Errors:      []int{http.StatusUnauthorized, http.StatusNotFound},
 	}, auth), ListSubmissionHistoryHandler(d.ListSubmissionHistory))
 
-	huma.Register(api, secure(api, huma.Operation{
+	huma.Register(api, middleware.Secure(api, huma.Operation{
 		OperationID:   "create-submission",
 		Method:        http.MethodPost,
 		Path:          "/submissions",
@@ -92,7 +84,7 @@ func register(api huma.API, d Deps, auth authFactory) {
 		Errors:        []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound, http.StatusBadGateway},
 	}, auth), CreateSubmissionHandler(d.CreateSubmission))
 
-	huma.Register(api, secure(api, huma.Operation{
+	huma.Register(api, middleware.Secure(api, huma.Operation{
 		OperationID: "run-tests",
 		Method:      http.MethodPost,
 		Path:        "/runs",

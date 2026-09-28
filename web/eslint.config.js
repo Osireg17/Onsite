@@ -6,7 +6,14 @@ import tseslint from 'typescript-eslint'
 import eslintConfigPrettier from 'eslint-config-prettier'
 
 export default tseslint.config(
-  { ignores: ['dist', 'src/routeTree.gen.ts', 'src/lib/api-schema.gen.ts'] },
+  {
+    ignores: [
+      'dist',
+      'src/routeTree.gen.ts',
+      'src/lib/api-schema.gen.ts',
+      'src/lib/admin-schema.gen.ts',
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

@@ -4,8 +4,8 @@
 
 `/live` (and the temporary compatibility alias `/health`) checks only whether a
 process can serve HTTP. Configure Railway health checks to call `/ready`:
-the API checks Postgres, the generator checks Postgres plus River, and the
-public webserver proxies API readiness.
+the API and admin services check Postgres, the generator checks Postgres plus
+River, and the public webserver proxies API readiness.
 A LeetCode-style practice platform for codebase-orientation interviews: pick a problem, get dropped straight into an editor with a small multi-file codebase, fix/implement/extend against a read-only visible test suite, run tests, done. 
 
 ## Linting
@@ -28,7 +28,7 @@ yarn format:check    # prettier --check
 
 ## Running locally
 
-Four things need to be running: Postgres, the `api` server, the `generator` worker, and the `web` frontend — plus migrations applied against Postgres before `api`/`generator` will work.
+Five things need to be running: Postgres, the `api` server, the `generator` worker, the `admin` server, and the `web` frontend — plus migrations applied against Postgres before `api`/`generator`/`admin` will work.
 
 **1. Postgres (Docker):**
 
@@ -61,7 +61,7 @@ go run ./cmd/api
 
 **4. `generator` (from `/server`):**
 
-`generator` runs as a server, not a one-shot script: it starts an HTTP endpoint and a `river` worker, then waits. Generation only happens once something calls `POST /generate` (e.g. the admin "create questions" button in `web`).
+`generator` runs as a server, not a one-shot script: it starts an HTTP endpoint and a `river` worker, then waits. Generation only happens once something calls `POST /generate` (e.g. the `admin` service, which the admin page's "create questions" button will call).
 
 It calls out to an LLM provider and (optionally) Langfuse, so it needs the repo-root `.env` loaded — see `.env.example`:
 
@@ -90,9 +90,32 @@ curl -i http://localhost:3001/generate/<run-id>
 The response reports `queued`, `running`, `succeeded`, `rejected`, or
 `failed`. Rejected runs include QA reasons and categories; failed runs include
 the pipeline or infrastructure error. Rejected generated files are not stored.
-Both generator endpoints are temporarily unauthenticated until Clerk is added.
+The generator's endpoints are unauthenticated by design: it has no auth surface and
+is only reachable on the private network. Browsers reach it through `admin`, which
+is authenticated (see below).
 
-**5. `web` (from `/web`):**
+**5. `admin` (from `/server`):**
+
+`admin` is the operator-facing API: it lists every problem and generation run (reading Postgres directly) and starts generation runs by calling the generator's `POST /generate`. Every route requires a Clerk session whose user ID is in `ADMIN_USER_IDS`; everyone else gets `403`.
+
+It refuses to start if any of these is missing or malformed:
+
+| Variable | Purpose |
+|---|---|
+| `CLERK_SECRET_KEY` | verifies session JWTs |
+| `DATABASE_URL` | same Postgres as `api`/`generator` |
+| `GENERATOR_URL` | absolute URL of the generator, e.g. `http://localhost:3001` |
+| `ADMIN_USER_IDS` | comma-separated Clerk user IDs allowed in (whitespace and empty entries are ignored; must list at least one) |
+
+`PORT` defaults to `3002`; `ENABLE_API_DOCS=true` serves its docs.
+
+```sh
+cd server
+set -a && source ../.env && set +a
+go run ./cmd/admin
+```
+
+**6. `web` (from `/web`):**
 
 ```sh
 cd web
@@ -109,24 +132,29 @@ backend change the frontend doesn't match is a compile error, not a runtime
 surprise.
 
 ```
-Go handler structs  ->  openapi.yaml  ->  web/src/lib/api-schema.gen.ts
-   (you edit)            (generated)          (generated)
+Go handler structs  ->  openapi.yaml        ->  web/src/lib/api-schema.gen.ts
+   (you edit)           openapi-admin.yaml  ->  web/src/lib/admin-schema.gen.ts
+                          (generated)             (generated)
 ```
+
+There are two contracts because there are two APIs: `api` (candidates, reached
+through the web server's `/api/*` proxy, client `useApiClient()`) and `admin`
+(operators, `/admin-api/*`, client `useAdminClient()`).
 
 After changing any handler's input/output types (or adding an endpoint):
 
 ```sh
-make generate   # regenerate openapi.yaml and the TS types
+make generate   # regenerate both specs and both TS schemas
 ```
 
-Both generated files are committed. `make hooks` (once per clone) installs a
+The generated files are committed. `make hooks` (once per clone) installs a
 pre-push hook that fails if they're stale, and CI runs the same check
 (`scripts/check-generated.sh`).
 
 Adding an endpoint:
 
-1. Write the handler in `server/cmd/api/handlers/` with typed input/output structs.
-2. Register it in `Register` (`api.go`) through `secure(...)`. Auth is opt-in per
+1. Write the handler in `server/cmd/api/handlers/` (or `server/cmd/admin/handlers/` for an operator endpoint) with typed input/output structs.
+2. Register it in `Register` (`api.go`) through `middleware.Secure(...)`. Auth is opt-in per
    operation; `TestEveryOperationDeclaresSecurity` fails if you forget.
 3. Wire its data-access closure into `Deps` and `cmd/api/main.go`.
 4. Give slice fields `nullable:"false"` and uuid fields `format:"uuid"` so the

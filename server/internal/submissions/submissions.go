@@ -37,6 +37,15 @@ const (
 	submissionGradeTimeout   = 60 * time.Second
 )
 
+// Bounds on one grading request's candidate files. MaxFileBytes matches the
+// 1 MiB storage.maxObjectBytes read cap: a file the candidate can submit is a
+// file we could read back. The aggregate bound is the HTTP body cap in
+// cmd/api/handlers, not a separate sum here.
+const (
+	MaxFiles     = 10
+	MaxFileBytes = 1 << 20
+)
+
 // judge0StatusAccepted is Judge0's status id for "the submission ran to
 // completion with exit code 0".
 const judge0StatusAccepted = 3
@@ -49,7 +58,8 @@ const (
 
 var (
 	// ErrInvalidFile is returned when a submitted file's path is not one the
-	// candidate is allowed to edit for this problem.
+	// candidate is allowed to edit for this problem, or the submitted files
+	// exceed the size/count bounds.
 	ErrInvalidFile = errors.New("submissions: invalid file")
 	// ErrGradingUnavailable is returned when the Judge0 call itself failed
 	// (network/timeout) rather than the candidate's code failing tests.
@@ -162,6 +172,24 @@ func ListHistory(ctx context.Context, pool *pgxpool.Pool, userID string, problem
 	}
 
 	return items, total, nil
+}
+
+// ValidateCandidateFiles bounds a request's files before any database, bucket
+// or Judge0 work is spent on them.
+//
+// Signals:
+//   - more than MaxFiles files → ErrInvalidFile.
+//   - any file's content larger than MaxFileBytes → ErrInvalidFile.
+func ValidateCandidateFiles(files []CandidateFile) error {
+	if len(files) > MaxFiles {
+		return fmt.Errorf("%w: at most %d files may be submitted, got %d", ErrInvalidFile, MaxFiles, len(files))
+	}
+	for _, f := range files {
+		if len(f.Content) > MaxFileBytes {
+			return fmt.Errorf("%w: %q exceeds the %d byte file limit", ErrInvalidFile, f.Path, MaxFileBytes)
+		}
+	}
+	return nil
 }
 
 // BuildImplementation validates submitted against canonical's starter-role
@@ -407,11 +435,16 @@ func objectKey(problemID, submissionID uuid.UUID, path string) string {
 //
 // Signals:
 //   - No problem, or no python variant → problems.ErrNotFound.
-//   - A submitted path is not editable for this problem → ErrInvalidFile.
+//   - A submitted path is not editable for this problem, or the files exceed
+//     the ValidateCandidateFiles bounds → ErrInvalidFile.
 //   - The Judge0 call itself failed → ErrGradingUnavailable.
 //   - ctx's grading deadline expired → ErrGradingTimedOut.
 //   - Any other failure (bucket read) → wrapped error.
 func gradeFiles(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, judge0Client *judge0.Client, problemID uuid.UUID, files []CandidateFile) (GradeResult, error) {
+	if err := ValidateCandidateFiles(files); err != nil {
+		return GradeResult{}, err
+	}
+
 	variant, err := problems.GetProblemVariant(ctx, pool, problemID, language)
 	if err != nil {
 		return GradeResult{}, gradingDeadlineError(err)

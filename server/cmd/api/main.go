@@ -69,6 +69,11 @@ func main() {
 	}
 	judge0Client := judge0.NewClient(judge0BaseURL, judge0APIKey)
 
+	gradingLimits, err := gradingLimitsFromEnv(os.Getenv)
+	if err != nil {
+		zap.L().Fatal("invalid configuration", zap.Error(err))
+	}
+
 	r := chi.NewRouter()
 	r.Use(logging.CorrelateHTTP)
 
@@ -121,12 +126,16 @@ func main() {
 		RunTests: func(ctx context.Context, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.GradeResult, error) {
 			return submissions.Run(ctx, pool, storageClient, judge0Client, problemID, files)
 		},
-	})
+	}, gradingLimits)
 
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "3000"
 	}
+
+	zap.L().Info("grading limits",
+		zap.Int("requests_per_minute", gradingLimits.RequestsPerWindow),
+		zap.Int("max_in_flight", gradingLimits.MaxInFlight))
 
 	srv := newServer(":"+port, r)
 

@@ -17,7 +17,7 @@ func main() {
 	flag.Parse()
 
 	api := handlers.NewAPI(chi.NewRouter(), false)
-	handlers.Register(api, handlers.Deps{})
+	handlers.Register(api, handlers.Deps{}, handlers.DefaultGradingLimits)
 	writeSpec(api, *out)
 
 	if *adminOut != "" {

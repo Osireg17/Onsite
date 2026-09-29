@@ -117,6 +117,35 @@ var canonicalManifest = []problems.ManifestEntry{
 	{Path: "README.md", Role: problems.RoleSpec, ObjectKey: "prob1/spec/README.md"},
 }
 
+// --- ValidateCandidateFiles ---
+
+func TestValidateCandidateFiles_AcceptsFilesAtTheLimits(t *testing.T) {
+	files := make([]CandidateFile, MaxFiles)
+	for i := range files {
+		files[i] = CandidateFile{Path: "main.py", Content: strings.Repeat("a", MaxFileBytes)}
+	}
+
+	if err := ValidateCandidateFiles(files); err != nil {
+		t.Fatalf("expected files at the limits to pass, got %v", err)
+	}
+}
+
+func TestValidateCandidateFiles_RejectsTooManyFiles(t *testing.T) {
+	files := make([]CandidateFile, MaxFiles+1)
+
+	if err := ValidateCandidateFiles(files); !errors.Is(err, ErrInvalidFile) {
+		t.Fatalf("expected ErrInvalidFile, got %v", err)
+	}
+}
+
+func TestValidateCandidateFiles_RejectsOversizeFile(t *testing.T) {
+	files := []CandidateFile{{Path: "main.py", Content: strings.Repeat("a", MaxFileBytes+1)}}
+
+	if err := ValidateCandidateFiles(files); !errors.Is(err, ErrInvalidFile) {
+		t.Fatalf("expected ErrInvalidFile, got %v", err)
+	}
+}
+
 // --- BuildImplementation ---
 
 func TestBuildImplementation_RejectsPathNotInStarterSet(t *testing.T) {

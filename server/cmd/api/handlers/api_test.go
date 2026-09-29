@@ -4,10 +4,13 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/danielgtaylor/huma/v2/humatest"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -29,10 +32,21 @@ func newTestAPI(t *testing.T, d Deps) humatest.TestAPI {
 	return newTestAPIWithAuth(t, d, fakeAuth("user_123"))
 }
 
+// unlimited keeps the rate limit and in-flight cap out of the way of tests
+// that aren't about them.
+var unlimited = GradingLimits{RequestsPerWindow: 1_000_000, Window: time.Minute, MaxInFlight: 1_000}
+
 func newTestAPIWithAuth(t *testing.T, d Deps, auth authFactory) humatest.TestAPI {
 	t.Helper()
-	_, api := humatest.New(t, apiConfig(false))
-	register(api, d, auth)
+	return newTestAPIWithLimits(t, d, auth, unlimited)
+}
+
+// newTestAPIWithLimits runs on the chi adapter, like production: the rate
+// limiter needs humachi.Unwrap, which panics on humatest's default adapter.
+func newTestAPIWithLimits(t *testing.T, d Deps, auth authFactory, limits GradingLimits) humatest.TestAPI {
+	t.Helper()
+	api := humatest.Wrap(t, humachi.New(chi.NewRouter(), apiConfig(false)))
+	register(api, d, auth, limits)
 	return api
 }
 
@@ -75,7 +89,7 @@ func TestEveryOperationDeclaresSecurity(t *testing.T) {
 
 func TestEveryOperationRejectsMissingToken(t *testing.T) {
 	_, api := humatest.New(t, apiConfig(false))
-	Register(api, Deps{})
+	Register(api, Deps{}, DefaultGradingLimits)
 
 	for name := range operations(api) {
 		if publicOperations[name] {
@@ -94,7 +108,7 @@ func TestEveryOperationRejectsMissingToken(t *testing.T) {
 
 func TestUnauthorizedIsProblemJSON(t *testing.T) {
 	_, api := humatest.New(t, apiConfig(false))
-	Register(api, Deps{})
+	Register(api, Deps{}, DefaultGradingLimits)
 
 	resp := api.Get("/problems")
 
@@ -107,13 +121,13 @@ func TestDocsAreServedOnlyWhenEnabled(t *testing.T) {
 	for _, path := range []string{"/docs", "/openapi.yaml", "/openapi.json"} {
 		t.Run(path, func(t *testing.T) {
 			_, on := humatest.New(t, apiConfig(true))
-			Register(on, Deps{})
+			Register(on, Deps{}, DefaultGradingLimits)
 			if resp := on.Get(path); resp.Code != http.StatusOK {
 				t.Errorf("docs enabled: expected 200 for %s, got %d", path, resp.Code)
 			}
 
 			_, off := humatest.New(t, apiConfig(false))
-			Register(off, Deps{})
+			Register(off, Deps{}, DefaultGradingLimits)
 			if resp := off.Get(path); resp.Code != http.StatusNotFound {
 				t.Errorf("docs disabled: expected 404 for %s, got %d", path, resp.Code)
 			}

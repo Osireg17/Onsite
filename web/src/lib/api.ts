@@ -4,16 +4,10 @@ import { ClerkOfflineError } from '@clerk/react/errors'
 import createClient from 'openapi-fetch'
 import type { components, paths } from './api-schema.gen'
 import type { paths as adminPaths } from './admin-schema.gen'
+import { useAuthRecovery } from './auth-recovery-context'
+import { ApiError, ApiNetworkError } from './api-error'
 
-export class ApiError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-  }
-}
+export { ApiError } from './api-error'
 
 type ProblemJSON = components['schemas']['ErrorModel']
 
@@ -48,6 +42,7 @@ const ADMIN_API_BASE_URL = '/admin-api'
 // offline handling lives in one place.
 function useAuthedClient<Paths extends object>(baseUrl: string) {
   const { getToken } = useAuth()
+  const recover = useAuthRecovery()
 
   return useMemo(() => {
     const client = createClient<Paths>({
@@ -76,10 +71,16 @@ function useAuthedClient<Paths extends object>(baseUrl: string) {
         }
         return request
       },
+      onResponse({ response }) {
+        if (response.status === 401) recover?.()
+      },
+      onError({ error }) {
+        if (error instanceof TypeError) return new ApiNetworkError(error)
+      },
     })
 
     return client
-  }, [baseUrl, getToken])
+  }, [baseUrl, getToken, recover])
 }
 
 export function useApiClient() {

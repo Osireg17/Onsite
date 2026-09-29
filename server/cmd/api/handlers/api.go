@@ -60,7 +60,7 @@ func register(api huma.API, d Deps, auth authFactory) {
 		Summary:     "Get a problem",
 		Description: "Returns a problem's candidate-visible files (starter, spec and test files). Reference-solution source files are never included.",
 		Tags:        []string{"problems"},
-		Errors:      []int{http.StatusUnauthorized, http.StatusNotFound},
+		Errors:      []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusConflict},
 	}, auth), GetProblemHandler(d.GetProblem))
 
 	huma.Register(api, middleware.Secure(api, huma.Operation{

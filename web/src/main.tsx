@@ -3,9 +3,9 @@ import ReactDOM from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { ClerkProvider } from '@clerk/react'
 import { shadcn } from '@clerk/ui/themes'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { routeTree } from './routeTree.gen'
 import { ThemeProvider } from './hooks/useTheme'
+import { AuthRecoveryProvider } from './lib/auth-recovery'
 import './index.css'
 
 const router = createRouter({
@@ -19,8 +19,6 @@ declare module '@tanstack/react-router' {
     router: typeof router
   }
 }
-
-const queryClient = new QueryClient()
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 if (!clerkPublishableKey) {
@@ -40,9 +38,9 @@ if (!rootElement.innerHTML) {
           routerReplace={(to) => router.navigate({ to, replace: true })}
           appearance={{ theme: shadcn }}
         >
-          <QueryClientProvider client={queryClient}>
+          <AuthRecoveryProvider>
             <RouterProvider router={router} />
-          </QueryClientProvider>
+          </AuthRecoveryProvider>
         </ClerkProvider>
       </ThemeProvider>
     </StrictMode>,

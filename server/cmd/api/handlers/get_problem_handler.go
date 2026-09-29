@@ -48,6 +48,10 @@ func GetProblemHandler(fetcher problemFetcher) func(context.Context, *GetProblem
 			if errors.Is(err, problems.ErrNotFound) {
 				return nil, huma.Error404NotFound("problem not found")
 			}
+			if errors.Is(err, problems.ErrUnavailable) {
+				logging.FromContext(ctx).Error("problem unavailable", zap.Error(err))
+				return nil, huma.Error409Conflict("problem unavailable")
+			}
 			logging.FromContext(ctx).Error("get problem failed", zap.Error(err))
 			return nil, huma.Error500InternalServerError("internal server error")
 		}

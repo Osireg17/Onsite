@@ -132,7 +132,7 @@ export function useCodeDraft({
   problemId,
   files,
   fileContents,
-}: UseCodeDraftArgs): { clearForPass: () => void } {
+}: UseCodeDraftArgs): { clearForPass: () => void; flush: () => void } {
   const isDirty = files.some(
     (file) =>
       file.role === 'starter' && fileContents[file.path] !== file.content,
@@ -193,6 +193,7 @@ export function useCodeDraft({
   }, [isDirty])
 
   return {
+    flush: () => flushRef.current(),
     clearForPass: () => {
       suppressedRef.current = true
       clearDraft(userId, problemId)

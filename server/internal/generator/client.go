@@ -58,7 +58,7 @@ func (c *Client) StartRun(ctx context.Context) (StartResult, error) {
 	if err != nil {
 		return StartResult{}, fmt.Errorf("%w: %v", ErrUpstream, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {

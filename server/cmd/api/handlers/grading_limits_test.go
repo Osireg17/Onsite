@@ -167,3 +167,37 @@ func TestGradingInFlightCap_RejectsThenRecovers(t *testing.T) {
 		t.Fatalf("slot must be released after completion, got %d", w.Code)
 	}
 }
+
+// A request turned away by the full pool has already been counted by the
+// rate limiter, which runs first so that throttled users never hold a slot.
+// This pins that trade-off: capacity rejections spend the user's budget.
+func TestGradingLimits_PoolRejectionsCountAgainstUserBudget(t *testing.T) {
+	problemID := uuid.New()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	creator := func(context.Context, string, uuid.UUID, []submissions.CandidateFile) (*submissions.Submission, error) {
+		started <- struct{}{}
+		<-release
+		return okSubmission(problemID), nil
+	}
+	limits := GradingLimits{RequestsPerWindow: 2, Window: time.Minute, MaxInFlight: 1}
+	api := newTestAPIWithLimits(t, Deps{CreateSubmission: creator, RunTests: stubRunner(okRun(), nil)}, fakeAuth("user_123"), limits)
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		api.Post("/submissions", validBody(problemID))
+	}()
+	<-started
+
+	if w := api.Post("/runs", validRunBody(problemID)); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 while the only slot is held, got %d", w.Code)
+	}
+	close(release)
+	wg.Wait()
+
+	if w := api.Post("/runs", validRunBody(problemID)); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429: the held request and the 503 already used the budget of 2, got %d", w.Code)
+	}
+}

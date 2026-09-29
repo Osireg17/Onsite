@@ -68,7 +68,11 @@ func register(api huma.API, d Deps, auth authFactory, limits GradingLimits) {
 	// Created once so both grading operations share one per-user budget and
 	// one in-flight pool. Order matters: auth supplies the user ID the rate
 	// limiter keys on, and the limiter runs before the pool so a throttled
-	// user never holds a slot.
+	// user never holds a slot. The cost is that a 503 from a full pool still
+	// counts against the user's budget (httprate cannot refund a request);
+	// that is deliberate, since a client retrying into a saturated pool is
+	// still load, and it is pinned by
+	// TestGradingLimits_PoolRejectionsCountAgainstUserBudget.
 	gradingGuards := []authFactory{
 		auth,
 		middleware.PerUserRateLimit(limits.RequestsPerWindow, limits.Window),

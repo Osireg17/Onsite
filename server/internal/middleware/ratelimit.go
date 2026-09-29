@@ -16,7 +16,11 @@ import (
 // the IP) means a free account can't dodge the limit by rotating addresses,
 // and users behind one NAT don't throttle each other.
 //
-// The counter is in memory: it is per API instance and resets on deploy.
+// The counter is in memory: it is per API instance and resets on deploy. With
+// N replicas a user's effective budget is up to N×requests, so this is only a
+// hard Judge0 guard while the API runs a single replica. Before scaling the
+// API out, back the limiter with shared state (httprate supports a pluggable
+// LimitCounter, e.g. Redis).
 //
 // Requires the chi adapter (uses humachi.Unwrap to reach the raw request).
 //

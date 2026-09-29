@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/states/EmptyState'
 import { ErrorState } from '@/components/states/ErrorState'
 import {
-  ADMIN_PAGE_SIZE,
+  DEFAULT_ADMIN_PAGE_SIZE,
   isForbidden,
   isRunActive,
   useAdminProblems,
@@ -22,8 +22,12 @@ export function AdminPage() {
   const queryClient = useQueryClient()
   const [runsPage, setRunsPage] = useState(1)
   const [problemsPage, setProblemsPage] = useState(1)
-  const runs = useAdminRuns(runsPage)
-  const problems = useAdminProblems(problemsPage)
+  const [runsPageSize, setRunsPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE)
+  const [problemsPageSize, setProblemsPageSize] = useState(
+    DEFAULT_ADMIN_PAGE_SIZE,
+  )
+  const runs = useAdminRuns(runsPage, runsPageSize)
+  const problems = useAdminProblems(problemsPage, problemsPageSize)
 
   const runActive = runs.data?.data.some(isRunActive) ?? false
 
@@ -82,9 +86,13 @@ export function AdminPage() {
               label="Run pages"
               page={runsPage}
               total={runs.data.total}
-              pageSize={ADMIN_PAGE_SIZE}
+              pageSize={runsPageSize}
               busy={runs.isPlaceholderData}
               onPageChange={setRunsPage}
+              onPageSizeChange={(size) => {
+                setRunsPageSize(size)
+                setRunsPage(1)
+              }}
             />
           </>
         ) : (
@@ -106,9 +114,13 @@ export function AdminPage() {
               label="Problem pages"
               page={problemsPage}
               total={problems.data.total}
-              pageSize={ADMIN_PAGE_SIZE}
+              pageSize={problemsPageSize}
               busy={problems.isPlaceholderData}
               onPageChange={setProblemsPage}
+              onPageSizeChange={(size) => {
+                setProblemsPageSize(size)
+                setProblemsPage(1)
+              }}
             />
           </>
         ) : (

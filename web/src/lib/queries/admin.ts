@@ -14,25 +14,30 @@ export type AdminProblem = Schemas['AdminProblem']
 export type ListAdminRunsResponse = Schemas['ListRunsResponse']
 export type ListAdminProblemsResponse = Schemas['ListProblemsResponse']
 
-export const ADMIN_PAGE_SIZE = 20
+// The server caps `limit` at 100.
+export const ADMIN_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
+export const DEFAULT_ADMIN_PAGE_SIZE: number = ADMIN_PAGE_SIZE_OPTIONS[0]
 const RUNS_POLL_MS = 3000
 
 export function isRunActive(run: Pick<AdminRun, 'status'>) {
   return run.status === 'queued' || run.status === 'running'
 }
 
-export function useAdminProblems(page: number) {
+export function useAdminProblems(
+  page: number,
+  pageSize: number = DEFAULT_ADMIN_PAGE_SIZE,
+) {
   const client = useAdminClient()
 
   return useQuery({
-    queryKey: ['admin', 'problems', page],
+    queryKey: ['admin', 'problems', page, pageSize],
     queryFn: async ({ signal }) =>
       unwrap(
         await client.GET('/problems', {
           params: {
             query: {
-              limit: ADMIN_PAGE_SIZE,
-              offset: (page - 1) * ADMIN_PAGE_SIZE,
+              limit: pageSize,
+              offset: (page - 1) * pageSize,
             },
           },
           signal,
@@ -49,18 +54,21 @@ export function useAdminProblems(page: number) {
  * running run, so an idle admin page makes no background requests and polling
  * stops by itself once every run is terminal.
  */
-export function useAdminRuns(page: number) {
+export function useAdminRuns(
+  page: number,
+  pageSize: number = DEFAULT_ADMIN_PAGE_SIZE,
+) {
   const client = useAdminClient()
 
   return useQuery({
-    queryKey: ['admin', 'runs', page],
+    queryKey: ['admin', 'runs', page, pageSize],
     queryFn: async ({ signal }) =>
       unwrap(
         await client.GET('/runs', {
           params: {
             query: {
-              limit: ADMIN_PAGE_SIZE,
-              offset: (page - 1) * ADMIN_PAGE_SIZE,
+              limit: pageSize,
+              offset: (page - 1) * pageSize,
             },
           },
           signal,

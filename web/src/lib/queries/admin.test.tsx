@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  ADMIN_PAGE_SIZE,
+  DEFAULT_ADMIN_PAGE_SIZE,
   isRunActive,
   useAdminProblems,
   useAdminRuns,
@@ -65,14 +65,41 @@ describe('useAdminRuns / useAdminProblems', () => {
       '/runs',
       expect.objectContaining({
         params: {
-          query: { limit: ADMIN_PAGE_SIZE, offset: ADMIN_PAGE_SIZE * 2 },
+          query: {
+            limit: DEFAULT_ADMIN_PAGE_SIZE,
+            offset: DEFAULT_ADMIN_PAGE_SIZE * 2,
+          },
         },
       }),
     )
     expect(client.GET).toHaveBeenCalledWith(
       '/problems',
       expect.objectContaining({
-        params: { query: { limit: ADMIN_PAGE_SIZE, offset: ADMIN_PAGE_SIZE } },
+        params: {
+          query: {
+            limit: DEFAULT_ADMIN_PAGE_SIZE,
+            offset: DEFAULT_ADMIN_PAGE_SIZE,
+          },
+        },
+      }),
+    )
+  })
+
+  it('defaults to 10 per page and honours a custom page size', async () => {
+    client.GET.mockResolvedValue({
+      data: { data: [], total: 0 },
+      response: new Response(),
+    })
+    const { wrapper } = setup()
+
+    expect(DEFAULT_ADMIN_PAGE_SIZE).toBe(10)
+    const { result } = renderHook(() => useAdminRuns(2, 50), { wrapper })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(client.GET).toHaveBeenCalledWith(
+      '/runs',
+      expect.objectContaining({
+        params: { query: { limit: 50, offset: 50 } },
       }),
     )
   })

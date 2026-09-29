@@ -32,13 +32,13 @@ function stubAdmin(runs: Record<string, unknown>[] = [run]) {
   cy.intercept('GET', '**/admin-api/runs*', {
     data: runs,
     total: runs.length,
-    limit: 20,
+    limit: 10,
     offset: 0,
   }).as('listRuns')
   cy.intercept('GET', '**/admin-api/problems*', {
     data: [problem],
     total: 1,
-    limit: 20,
+    limit: 10,
     offset: 0,
   }).as('listProblems')
 }

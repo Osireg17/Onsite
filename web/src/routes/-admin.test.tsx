@@ -165,7 +165,7 @@ describe('/admin', () => {
 
   it('pages runs with the right offset and disables prev/next at the ends', async () => {
     mockSignedIn.current = true
-    respond({ total: 45 })
+    respond({ total: 25 })
     await renderAdmin()
     await screen.findByText('Page 1 of 3')
     const runPages = screen.getByRole('navigation', { name: 'Run pages' })
@@ -178,7 +178,26 @@ describe('/admin', () => {
       expect(client.GET).toHaveBeenCalledWith(
         '/runs',
         expect.objectContaining({
-          params: { query: { limit: 20, offset: 20 } },
+          params: { query: { limit: 10, offset: 10 } },
+        }),
+      ),
+    )
+  })
+
+  it('reloads from page 1 with the chosen page size', async () => {
+    mockSignedIn.current = true
+    respond({ total: 25 })
+    await renderAdmin()
+    const select = await screen.findByLabelText('Run pages per page')
+
+    expect(select).toHaveValue('10')
+    fireEvent.change(select, { target: { value: '50' } })
+
+    await waitFor(() =>
+      expect(client.GET).toHaveBeenCalledWith(
+        '/runs',
+        expect.objectContaining({
+          params: { query: { limit: 50, offset: 0 } },
         }),
       ),
     )

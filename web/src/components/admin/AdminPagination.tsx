@@ -5,6 +5,8 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { ADMIN_PAGE_SIZE_OPTIONS } from '@/lib/queries/admin'
 
 type AdminPaginationProps = {
   label: string
@@ -13,6 +15,7 @@ type AdminPaginationProps = {
   pageSize: number
   busy?: boolean
   onPageChange: (page: number) => void
+  onPageSizeChange: (pageSize: number) => void
 }
 
 export function AdminPagination({
@@ -22,6 +25,7 @@ export function AdminPagination({
   pageSize,
   busy = false,
   onPageChange,
+  onPageSizeChange,
 }: AdminPaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
@@ -34,8 +38,24 @@ export function AdminPagination({
             onClick={() => onPageChange(page - 1)}
           />
         </PaginationItem>
-        <PaginationItem className="text-sm text-muted-foreground">
-          Page {page} of {totalPages}
+        <PaginationItem className="flex items-center gap-4 text-sm text-muted-foreground">
+          <span>
+            Page {page} of {totalPages}
+          </span>
+          <label className="flex items-center gap-2">
+            Per page
+            <NativeSelect
+              aria-label={`${label} per page`}
+              value={pageSize}
+              onChange={(event) => onPageSizeChange(Number(event.target.value))}
+            >
+              {ADMIN_PAGE_SIZE_OPTIONS.map((size) => (
+                <NativeSelectOption key={size} value={size}>
+                  {size}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
         </PaginationItem>
         <PaginationItem>
           <PaginationNext

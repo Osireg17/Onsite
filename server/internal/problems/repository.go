@@ -22,6 +22,9 @@ const language = "python"
 // ErrNotFound is returned when a requested resource does not exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrUnavailable identifies a stored problem that cannot be used by a candidate.
+var ErrUnavailable = errors.New("problem unavailable")
+
 // ManifestEntry is one file's storage pointer within a language variant.
 // ObjectKey identifies the object in the bucket; callers use it to fetch
 // or construct access URLs for the file's bytes.
@@ -58,10 +61,17 @@ type ProblemVariant struct {
 //   - Bucket upload failure → error, uploaded files rolled back.
 //   - Postgres transaction failure → error, uploaded files rolled back.
 func SaveAccepted(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, seed generation.SeedParams, title string, files []ProblemFile) (uuid.UUID, error) {
+	hasStarter := false
 	for _, f := range files {
 		if !ValidPath(f.Path) {
 			return uuid.Nil, fmt.Errorf("problems: invalid file path %q", f.Path)
 		}
+		if f.Role == RoleStarter {
+			hasStarter = true
+		}
+	}
+	if !hasStarter {
+		return uuid.Nil, fmt.Errorf("problems: saving accepted problem: %w: no starter file", ErrUnavailable)
 	}
 
 	problemID := uuid.New()
@@ -191,8 +201,20 @@ func GetProblemVariant(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, la
 	if err := json.Unmarshal(manifestJSON, &manifest); err != nil {
 		return nil, fmt.Errorf("parsing file manifest: %w", err)
 	}
+	if err := validateManifest(manifest); err != nil {
+		return nil, err
+	}
 
 	return &ProblemVariant{Problem: p, Language: lang, Manifest: manifest}, nil
+}
+
+func validateManifest(manifest []ManifestEntry) error {
+	for _, entry := range manifest {
+		if entry.Role == RoleStarter {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: no starter file", ErrUnavailable)
 }
 
 // ListIDsMissingTitle returns the id of every problem with a NULL title —

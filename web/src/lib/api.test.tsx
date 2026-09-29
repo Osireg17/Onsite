@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClerkOfflineError } from '@clerk/react/errors'
 import { ApiError, unwrap, useAdminClient, useApiClient } from './api'
+import { ApiNetworkError } from './api-error'
 
 const { mockGetToken } = vi.hoisted(() => ({
   mockGetToken: vi.fn(),
@@ -101,6 +102,32 @@ describe('useApiClient', () => {
     expect(new URL(sentRequest().url).searchParams.has('difficulty')).toBe(
       false,
     )
+  })
+
+  it('encodes path parameters as one path segment', async () => {
+    mockGetToken.mockResolvedValue('t')
+    vi.mocked(fetch).mockResolvedValue(json({ id: 'x' }))
+    const { result } = renderHook(() => useApiClient())
+
+    // Production IDs pass parseUUID first. This deliberately invalid value
+    // verifies the transport's escaping rather than the route validator.
+    await act(() =>
+      result.current.GET('/problems/{id}', {
+        params: { path: { id: 'a/b?c' as never } },
+      }),
+    )
+
+    expect(new URL(sentRequest().url).pathname).toBe('/api/problems/a%2Fb%3Fc')
+  })
+
+  it('marks a fetch failure as a network error', async () => {
+    mockGetToken.mockResolvedValue('t')
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    const { result } = renderHook(() => useApiClient())
+
+    await expect(
+      act(() => result.current.GET('/problems')),
+    ).rejects.toBeInstanceOf(ApiNetworkError)
   })
 })
 

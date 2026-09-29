@@ -11,9 +11,12 @@ import { loadInitialContents, useCodeDraft } from '@/hooks/useCodeDraft'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import type { SidebarView } from '@/components/workspace/Sidebar'
 import { ErrorState } from '@/components/states/ErrorState'
+import { NotFoundState } from '@/components/states/NotFoundState'
+import { ProblemUnavailableState } from '@/components/states/ProblemUnavailableState'
 import { toast } from '@/components/ui/toast'
 import { Spinner } from '@/components/ui/spinner'
 import { ApiError } from '@/lib/api'
+import { parseUUID } from '@/lib/uuid'
 import type { ProblemDetail, UUID, TestRunResult } from '@/lib/types'
 
 const SUBMISSION_ERROR_FALLBACK =
@@ -64,7 +67,13 @@ export const Route = createFileRoute('/problems/$id')({
 
 function WorkspacePage() {
   const { id } = Route.useParams()
-  const { data: problem, isPending, isError, refetch } = useProblem(id as UUID)
+  const problemId = parseUUID(id)
+  if (!problemId) return <NotFoundState />
+  return <ValidWorkspacePage id={problemId} />
+}
+
+function ValidWorkspacePage({ id }: { id: UUID }) {
+  const { data: problem, isPending, isError, error, refetch } = useProblem(id)
 
   if (isPending) {
     return (
@@ -81,13 +90,39 @@ function WorkspacePage() {
   }
 
   if (isError || !problem) {
+    if (error instanceof ApiError && error.status === 404) {
+      return <NotFoundState />
+    }
+    if (error instanceof ApiError && error.status === 409) {
+      return <ProblemUnavailableState />
+    }
     return <ErrorState onRetry={() => void refetch()} />
   }
 
-  return <Workspace key={problem.id} problem={problem} />
+  const firstStarter = problem.files.find((file) => file.role === 'starter')
+  if (!firstStarter) {
+    return <ProblemUnavailableState />
+  }
+
+  return (
+    <Workspace
+      key={id}
+      problemId={id}
+      problem={problem}
+      initialFilePath={firstStarter.path}
+    />
+  )
 }
 
-function Workspace({ problem }: { problem: ProblemDetail }) {
+function Workspace({
+  problemId,
+  problem,
+  initialFilePath,
+}: {
+  problemId: UUID
+  problem: ProblemDetail
+  initialFilePath: string
+}) {
   // Rendered inside problems.tsx's <Show when="signed-in"> gate, so the user is
   // always present here; the ?? '' fallback just seeds from the server copy in
   // the impossible case that it is not.
@@ -95,11 +130,9 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   const userId = user?.id ?? ''
 
   const [fileContents, setFileContents] = useState<Record<string, string>>(() =>
-    loadInitialContents(userId, problem.id, problem.files),
+    loadInitialContents(userId, problemId, problem.files),
   )
-  const [activeFile, setActiveFile] = useState<string>(
-    () => problem.files.find((file) => file.role === 'starter')?.path ?? '',
-  )
+  const [activeFile, setActiveFile] = useState<string>(initialFilePath)
   const [sidebarView, setSidebarView] = useState<SidebarView>('problem')
   const [submissionResult, setSubmissionResult] =
     useState<TestRunResult | null>(null)
@@ -113,15 +146,15 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   const { mutate: runTests } = useRunTests()
   const { mutate: submitCode } = useSubmitCode()
 
-  const { clearForPass } = useCodeDraft({
+  const { clearForPass, flush } = useCodeDraft({
     userId,
-    problemId: problem.id,
+    problemId,
     files: problem.files,
     fileContents,
   })
 
   const history = useSubmissionHistory(
-    problem.id,
+    problemId,
     historyPage,
     sidebarView === 'history',
   )
@@ -132,16 +165,17 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   // Only starter files are editable and sent to the server — test files are
   // read-only and already there. Shared by both Run and Submit.
   function collectStarterFiles() {
-    return Object.entries(fileContents)
-      .filter(([path]) => {
-        const meta = problem.files.find((file) => file.path === path)
-        return meta?.role === 'starter'
-      })
-      .map(([path, content]) => ({ path, content }))
+    return problem.files
+      .filter((file) => file.role === 'starter')
+      .map((file) => ({
+        path: file.path,
+        content: fileContents[file.path] ?? file.content,
+      }))
   }
 
   function showGradingError(error: unknown, title: string) {
     setSubmissionResult(null)
+    if (error instanceof ApiError && error.status === 401) return
     toast.add({
       type: 'error',
       title,
@@ -152,12 +186,22 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   // Run Tests: grade and show results without saving. Nothing enters history
   // and the problem is never marked completed, even if every test passes.
   function handleRun() {
+    const files = collectStarterFiles()
+    if (files.length === 0) {
+      toast.add({
+        type: 'error',
+        title: 'Run unavailable',
+        description: 'This problem has no editable starter file.',
+      })
+      return
+    }
+    flush()
     setSubmissionResult(null)
     setIsRunning(true)
     setResultsOpen(true)
 
     runTests(
-      { problem_id: problem.id, files: collectStarterFiles() },
+      { problem_id: problemId, files },
       {
         onSuccess: (result) => setSubmissionResult(result),
         onError: (error) => showGradingError(error, 'Run failed'),
@@ -170,12 +214,22 @@ function Workspace({ problem }: { problem: ProblemDetail }) {
   // passes — mark the problem completed. useSubmitCode refreshes the history
   // and problems-list caches on success.
   function handleSubmit() {
+    const files = collectStarterFiles()
+    if (files.length === 0) {
+      toast.add({
+        type: 'error',
+        title: 'Submission unavailable',
+        description: 'This problem has no editable starter file.',
+      })
+      return
+    }
+    flush()
     setSubmissionResult(null)
     setIsSubmitting(true)
     setResultsOpen(true)
 
     submitCode(
-      { problem_id: problem.id, files: collectStarterFiles() },
+      { problem_id: problemId, files },
       {
         onSuccess: (result) => {
           setSubmissionResult(result)

@@ -1,5 +1,3 @@
-import type { UUID } from './types'
-
 export interface paths {
     "/problems": {
         parameters: {
@@ -108,17 +106,17 @@ export interface components {
         CreateSubmissionRequest: {
             files: components["schemas"]["SubmissionFile"][];
             /** Format: uuid */
-            problem_id: UUID;
+            problem_id: string;
         };
         CreateSubmissionResponse: {
             cases: components["schemas"]["TestCaseResult"][];
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
-            id: UUID;
+            id: string;
             passed: boolean;
             /** Format: uuid */
-            problem_id: UUID;
+            problem_id: string;
             status: string;
             status_description: string;
         };
@@ -168,7 +166,7 @@ export interface components {
             domain: string;
             files: components["schemas"]["ProblemFile"][];
             /** Format: uuid */
-            id: UUID;
+            id: string;
             language: string;
             task_types: string;
             title: string;
@@ -177,7 +175,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
-            id: UUID;
+            id: string;
             language: string;
             passed: boolean;
         };
@@ -211,7 +209,7 @@ export interface components {
             difficulty: string;
             domain: string;
             /** Format: uuid */
-            id: UUID;
+            id: string;
             solved: boolean;
             task_types: string;
             title: string;
@@ -225,7 +223,7 @@ export interface components {
         RunTestsRequest: {
             files: components["schemas"]["SubmissionFile"][];
             /** Format: uuid */
-            problem_id: UUID;
+            problem_id: string;
         };
         RunTestsResponse: {
             cases: components["schemas"]["TestCaseResult"][];
@@ -319,7 +317,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Problem ID. */
-                id: UUID;
+                id: string;
             };
             cookie?: never;
         };
@@ -345,6 +343,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -383,7 +390,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Problem ID. */
-                id: UUID;
+                id: string;
             };
             cookie?: never;
         };

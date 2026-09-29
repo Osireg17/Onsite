@@ -81,6 +81,19 @@ func TestGetProblemHandler_404OnNotFound(t *testing.T) {
 	}
 }
 
+func TestGetProblemHandler_409OnUnavailableProblem(t *testing.T) {
+	api := newTestAPI(t, Deps{GetProblem: stubFetcher(nil, problems.ErrUnavailable)})
+
+	w := api.Get("/problems/" + uuid.NewString())
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "problem unavailable") {
+		t.Fatalf("expected actionable error, got %s", w.Body.String())
+	}
+}
+
 func TestGetProblemHandler_500OnError(t *testing.T) {
 	api := newTestAPI(t, Deps{GetProblem: stubFetcher(nil, errors.New("storage down"))})
 

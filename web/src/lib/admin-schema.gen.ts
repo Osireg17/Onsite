@@ -1,5 +1,3 @@
-import type { UUID } from './types'
-
 export interface paths {
     "/generate": {
         parameters: {
@@ -71,7 +69,7 @@ export interface components {
             difficulty: string;
             domain: string;
             /** Format: uuid */
-            id: UUID;
+            id: string;
             task_types: string;
             title: string;
         };
@@ -80,7 +78,7 @@ export interface components {
              * Format: uuid
              * @description Search the service logs for this to trace the run.
              */
-            correlation_id: UUID;
+            correlation_id: string;
             /** Format: date-time */
             created_at: string;
             difficulty?: string;
@@ -90,12 +88,12 @@ export interface components {
             /** Format: date-time */
             finished_at?: string;
             /** Format: uuid */
-            id: UUID;
+            id: string;
             /**
              * Format: uuid
              * @description The accepted problem, for succeeded runs.
              */
-            problem_id?: UUID;
+            problem_id?: string;
             qa_categories: string[];
             qa_reasons: string[];
             /** Format: date-time */
@@ -174,7 +172,7 @@ export interface components {
              * Format: uuid
              * @description The queued run; follow its progress in the runs list.
              */
-            id: UUID;
+            id: string;
             status: string;
         };
     };

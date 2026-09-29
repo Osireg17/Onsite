@@ -19,6 +19,8 @@ import { ApiError } from '@/lib/api'
 import type { ProblemFile, SubmissionResult } from '@/lib/types'
 
 const TEST_CLERK_PUBLISHABLE_KEY = 'pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk'
+const PROBLEM_ID = '550e8400-e29b-41d4-a716-446655440001'
+const OTHER_PROBLEM_ID = '550e8400-e29b-41d4-a716-446655440002'
 
 const { mockUseProblem, mockMutate, mockRunMutate, mockUseSubmissionHistory } =
   vi.hoisted(() => ({
@@ -147,7 +149,7 @@ describe('problem workspace layout', () => {
     mockRunMutate.mockReset()
     mockUseSubmissionHistory.mockReset()
     mockUseProblem.mockReturnValue({
-      data: { id: 'problem-1', files },
+      data: { id: PROBLEM_ID, files },
       isPending: false,
       isError: false,
       refetch: vi.fn(),
@@ -173,18 +175,82 @@ describe('problem workspace layout', () => {
     })
   })
 
+  it('renders 404 for a malformed id without starting a query', async () => {
+    await renderRoute('/problems/not-a-uuid')
+
+    expect(
+      screen.getByRole('heading', { name: 'Page not found' }),
+    ).toBeInTheDocument()
+    expect(mockUseProblem).not.toHaveBeenCalled()
+  })
+
+  it('renders 404 for a valid id that the API cannot find', async () => {
+    mockUseProblem.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new ApiError(404, 'problem not found'),
+      refetch: vi.fn(),
+    })
+
+    await renderRoute(`/problems/${PROBLEM_ID}`)
+
+    expect(
+      screen.getByRole('heading', { name: 'Page not found' }),
+    ).toBeInTheDocument()
+  })
+
+  it('blocks editing and grading when the problem has no starter file', async () => {
+    mockUseProblem.mockReturnValue({
+      data: {
+        id: PROBLEM_ID,
+        files: files.filter((file) => file.role !== 'starter'),
+      },
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+
+    await renderRoute(`/problems/${PROBLEM_ID}`)
+
+    expect(
+      screen.getByRole('heading', { name: 'Problem unavailable' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('monaco')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run Tests' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled()
+    expect(mockRunMutate).not.toHaveBeenCalled()
+    expect(mockMutate).not.toHaveBeenCalled()
+  })
+
+  it('shows the same unavailable state for an older invalid server record', async () => {
+    mockUseProblem.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new ApiError(409, 'problem unavailable'),
+      refetch: vi.fn(),
+    })
+
+    await renderRoute(`/problems/${PROBLEM_ID}`)
+
+    expect(
+      screen.getByRole('heading', { name: 'Problem unavailable' }),
+    ).toBeInTheDocument()
+  })
+
   it('does not fetch the attempt history until the tab is opened', async () => {
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     // The hook is always called; what matters is that it is called disabled,
     // so no request goes out for a pane the candidate never looked at.
-    expect(mockUseSubmissionHistory).toHaveBeenCalledWith('problem-1', 1, false)
+    expect(mockUseSubmissionHistory).toHaveBeenCalledWith(PROBLEM_ID, 1, false)
 
     fireEvent.click(screen.getByRole('tab', { name: 'History' }))
 
     await waitFor(() =>
       expect(mockUseSubmissionHistory).toHaveBeenCalledWith(
-        'problem-1',
+        PROBLEM_ID,
         1,
         true,
       ),
@@ -192,7 +258,7 @@ describe('problem workspace layout', () => {
   })
 
   it('shows past attempts in the history tab', async () => {
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     fireEvent.click(screen.getByRole('tab', { name: 'History' }))
 
     expect(await screen.findByText('Passed')).toBeInTheDocument()
@@ -208,13 +274,13 @@ describe('problem workspace layout', () => {
       refetch: vi.fn(),
     })
 
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     fireEvent.click(screen.getByRole('tab', { name: 'History' }))
     fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }))
 
     await waitFor(() =>
       expect(mockUseSubmissionHistory).toHaveBeenCalledWith(
-        'problem-1',
+        PROBLEM_ID,
         2,
         true,
       ),
@@ -228,7 +294,7 @@ describe('problem workspace layout', () => {
     // page 2 would show a list that doesn't contain it.
     await waitFor(() =>
       expect(mockUseSubmissionHistory).toHaveBeenLastCalledWith(
-        'problem-1',
+        PROBLEM_ID,
         1,
         true,
       ),
@@ -236,14 +302,14 @@ describe('problem workspace layout', () => {
   })
 
   it('starts with the results drawer collapsed but visible', async () => {
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     expect(await screen.findByText(/test results/i)).toBeInTheDocument()
     expect(drawerToggle()).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('expands the drawer and calls the ephemeral run endpoint on Run Tests', async () => {
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
 
@@ -254,8 +320,29 @@ describe('problem workspace layout', () => {
     expect(screen.queryByText('Run failed')).not.toBeInTheDocument()
   })
 
+  it('saves the latest edit before a run can receive a 401', async () => {
+    await renderRoute(`/problems/${PROBLEM_ID}`)
+    fireEvent.change(await screen.findByTestId('monaco'), {
+      target: { value: 'latest edit' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run Tests' }))
+
+    expect(
+      JSON.parse(
+        localStorage.getItem(`onsite-draft:user-1:${PROBLEM_ID}`) ?? '{}',
+      ),
+    ).toEqual({ 'inventory.py': 'latest edit' })
+
+    cleanup()
+    await renderRoute(`/problems/${PROBLEM_ID}`)
+    expect(
+      ((await screen.findByTestId('monaco')) as HTMLTextAreaElement).value,
+    ).toBe('latest edit')
+  })
+
   it('calls the submit endpoint on Submit, not the run endpoint', async () => {
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -269,7 +356,7 @@ describe('problem workspace layout', () => {
       opts.onSuccess(makePassingResult())
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -282,7 +369,7 @@ describe('problem workspace layout', () => {
       opts.onSuccess(makeResult())
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -299,7 +386,7 @@ describe('problem workspace layout', () => {
       )
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -315,7 +402,7 @@ describe('problem workspace layout', () => {
       opts.onError(new ApiError(400, oversizedMessage))
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -329,7 +416,7 @@ describe('problem workspace layout', () => {
       opts.onError(new ApiError(500, internalDetail))
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -346,7 +433,7 @@ describe('problem workspace layout', () => {
       opts.onError(new ApiError(502, 'tests took too long to run'))
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -368,7 +455,7 @@ describe('problem workspace layout', () => {
       opts.onError(new ApiError(502, 'tests took too long to run'))
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
 
@@ -386,7 +473,7 @@ describe('problem workspace layout', () => {
       )
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -405,7 +492,7 @@ describe('problem workspace layout', () => {
       opts.onError(new TypeError('Failed to fetch'))
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
 
@@ -420,7 +507,7 @@ describe('problem workspace layout', () => {
       opts.onSuccess(makeResult())
       opts.onSettled()
     })
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
     expect(
@@ -436,18 +523,21 @@ describe('problem workspace layout', () => {
   })
 
   it('resets the drawer to collapsed when navigating to another problem', async () => {
-    const router = await renderRoute('/problems/problem-1')
+    const router = await renderRoute(`/problems/${PROBLEM_ID}`)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Run Tests' }))
     expect(drawerToggle()).toHaveAttribute('aria-expanded', 'true')
 
     mockUseProblem.mockReturnValue({
-      data: { id: 'problem-2', files },
+      data: { id: OTHER_PROBLEM_ID, files },
       isPending: false,
       isError: false,
       refetch: vi.fn(),
     })
-    await router.navigate({ to: '/problems/$id', params: { id: 'problem-2' } })
+    await router.navigate({
+      to: '/problems/$id',
+      params: { id: OTHER_PROBLEM_ID },
+    })
 
     await waitFor(() =>
       expect(drawerToggle()).toHaveAttribute('aria-expanded', 'false'),
@@ -455,7 +545,7 @@ describe('problem workspace layout', () => {
   })
 
   it('omits the marketing footer on the full-bleed workspace route', async () => {
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
 
     await screen.findByText(/test results/i)
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument()
@@ -466,7 +556,7 @@ describe('problem workspace layout', () => {
   it('restores the candidate draft after the workspace unmounts and remounts', async () => {
     const edited = 'class Inventory:\n    reserved = True\n'
 
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     fireEvent.change(await screen.findByTestId('monaco'), {
       target: { value: edited },
     })
@@ -474,7 +564,7 @@ describe('problem workspace layout', () => {
     // Unmount → the flush effect writes the pending draft to localStorage.
     cleanup()
 
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     const restored = (await screen.findByTestId(
       'monaco',
     )) as HTMLTextAreaElement
@@ -484,21 +574,21 @@ describe('problem workspace layout', () => {
 
   it('clears the saved draft when the candidate reverts to the server starter', async () => {
     // First persist a real draft: edit, then unmount so the flush writes it.
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     fireEvent.change(await screen.findByTestId('monaco'), {
       target: { value: 'class Inventory:\n    reserved = True\n' },
     })
     cleanup()
 
     // Remount loads that draft; now revert exactly back to the starter.
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     const editor = (await screen.findByTestId('monaco')) as HTMLTextAreaElement
     expect(editor.value).not.toBe(STARTER) // the draft is in effect
     fireEvent.change(editor, { target: { value: STARTER } })
     cleanup()
 
     // A later remount must show the starter, not the reverted-away draft.
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     const restored = (await screen.findByTestId(
       'monaco',
     )) as HTMLTextAreaElement
@@ -509,7 +599,7 @@ describe('problem workspace layout', () => {
     const addSpy = vi.spyOn(window, 'addEventListener')
     const removeSpy = vi.spyOn(window, 'removeEventListener')
 
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     const editor = await screen.findByTestId('monaco')
 
     expect(addSpy).not.toHaveBeenCalledWith(
@@ -536,7 +626,7 @@ describe('problem workspace layout', () => {
       opts.onSettled()
     })
 
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     fireEvent.change(await screen.findByTestId('monaco'), {
       target: { value: 'class Inventory:\n    solved = True\n' },
     })
@@ -548,7 +638,7 @@ describe('problem workspace layout', () => {
     // Unmount after the pass must NOT resurrect the cleared draft.
     cleanup()
 
-    await renderRoute('/problems/problem-1')
+    await renderRoute(`/problems/${PROBLEM_ID}`)
     const restored = (await screen.findByTestId(
       'monaco',
     )) as HTMLTextAreaElement

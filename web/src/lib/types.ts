@@ -1,6 +1,7 @@
 import type { components } from './api-schema.gen'
 
-export type UUID = `${string}-${string}-${string}-${string}-${string}`
+declare const uuidBrand: unique symbol
+export type UUID = string & { readonly [uuidBrand]: true }
 
 type Schemas = components['schemas']
 
@@ -11,7 +12,9 @@ export type TestCaseResult = Schemas['TestCaseResult']
 
 export type SubmissionResult = Schemas['CreateSubmissionResponse']
 
-export type RunTestsRequest = Schemas['RunTestsRequest']
+export type RunTestsRequest = Omit<Schemas['RunTestsRequest'], 'problem_id'> & {
+  problem_id: UUID
+}
 export type RunTestsResult = Schemas['RunTestsResponse']
 
 /**
@@ -30,7 +33,10 @@ export type ProblemDetail = Schemas['GetProblemResponse']
 
 export type CandidateFile = Schemas['SubmissionFile']
 
-export type SubmitCodeRequest = Schemas['CreateSubmissionRequest']
+export type SubmitCodeRequest = Omit<
+  Schemas['CreateSubmissionRequest'],
+  'problem_id'
+> & { problem_id: UUID }
 
 export type ListSubmissionsResponse = Schemas['ListSubmissionHistoryResponse']
 

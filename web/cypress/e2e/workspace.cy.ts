@@ -1,5 +1,14 @@
 import { signInTestUser } from '../support/auth'
 
+type MonacoGlobal = {
+  editor: {
+    getEditors: () => {
+      focus: () => void
+      trigger: (source: string, handler: string, payload: unknown) => void
+    }[]
+  }
+}
+
 const PROBLEM_ID = 'e2e-layout-problem'
 
 const LONG_SPEC = [
@@ -222,15 +231,20 @@ describe('problem workspace layout', () => {
   it('keeps the candidate edits after a full page reload', () => {
     const marker = 'reservedmarker123'
 
-    // Click to focus the editor, then type into Monaco's hidden input textarea
-    // with force (it is off-screen) and a generous timeout (the Monaco bundle
-    // loads from a CDN, so the textarea can appear a beat after .monaco-editor).
-    cy.get('[data-testid="editor-pane"] .monaco-editor')
-      .should('be.visible')
-      .click()
-    cy.get('[data-testid="editor-pane"] textarea', { timeout: 30_000 })
-      .first()
-      .type(marker, { force: true, delay: 0 })
+    // `.monaco-editor` renders before @monaco-editor/react has subscribed to
+    // model changes, so an edit made in that window shows in the editor but
+    // never reaches React state (and so is never drafted). Let it settle.
+    cy.wait(1000)
+
+    // Type through Monaco's own command bus rather than the hidden textarea:
+    // forced key events on that off-screen input are not reliably picked up,
+    // while `type` goes through the same model edit path as real typing.
+    cy.window().then((win) => {
+      const monaco = (win as unknown as { monaco: MonacoGlobal }).monaco
+      const editor = monaco.editor.getEditors()[0]
+      editor.focus()
+      editor.trigger('cypress', 'type', { text: marker })
+    })
     cy.get('[data-testid="editor-pane"]').contains(marker).should('be.visible')
 
     // Let the debounced write land; the beforeunload flush is the backstop.

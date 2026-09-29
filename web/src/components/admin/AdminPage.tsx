@@ -8,8 +8,8 @@ import { ErrorState } from '@/components/states/ErrorState'
 import {
   DEFAULT_ADMIN_PAGE_SIZE,
   isForbidden,
-  isRunActive,
   useAdminProblems,
+  useAdminRunActive,
   useAdminRuns,
 } from '@/lib/queries/admin'
 import { AdminPagination } from './AdminPagination'
@@ -29,7 +29,7 @@ export function AdminPage() {
   const runs = useAdminRuns(runsPage, runsPageSize)
   const problems = useAdminProblems(problemsPage, problemsPageSize)
 
-  const runActive = runs.data?.data.some(isRunActive) ?? false
+  const runActive = useAdminRunActive()
 
   // A run that just finished may have added a problem, so refresh the corpus
   // table on the active -> idle edge instead of waiting for a manual reload.

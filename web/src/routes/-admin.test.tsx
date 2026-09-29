@@ -213,6 +213,34 @@ describe('/admin', () => {
     ).toBeDisabled()
   })
 
+  it('keeps Generate disabled when the active run is not on the visible page', async () => {
+    mockSignedIn.current = true
+    respond({ total: 25 })
+    const listed = client.GET.getMockImplementation()!
+    // The visible page holds only finished runs; the newest run is in flight.
+    client.GET.mockImplementation(
+      async (
+        path: string,
+        init?: { params?: { query?: { limit?: number } } },
+      ) =>
+        path === '/runs' && init?.params?.query?.limit === 1
+          ? {
+              data: {
+                data: [{ ...run, status: 'running', failure: undefined }],
+                total: 25,
+              },
+              response: new Response(),
+            }
+          : listed(path, init),
+    )
+    await renderAdmin()
+
+    expect(
+      await screen.findByRole('button', { name: 'Run in progress' }),
+    ).toBeDisabled()
+    expect(screen.queryByText('running')).not.toBeInTheDocument()
+  })
+
   it('starts generation from the button', async () => {
     mockSignedIn.current = true
     respond()

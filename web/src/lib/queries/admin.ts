@@ -81,6 +81,32 @@ export function useAdminRuns(
   })
 }
 
+/**
+ * Whether a generation run is in flight, independent of which runs page is on
+ * screen. Only one run can be active at a time and the list is newest-first, so
+ * the latest run alone decides it. Polls while active, so completion is seen
+ * even when the admin has paged away from the active run.
+ */
+export function useAdminRunActive(): boolean {
+  const client = useAdminClient()
+
+  const { data } = useQuery({
+    queryKey: ['admin', 'runs', 'latest'],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await client.GET('/runs', {
+          params: { query: { limit: 1, offset: 0 } },
+          signal,
+        }),
+      ),
+    refetchInterval: (query) =>
+      query.state.data?.data.some(isRunActive) ? RUNS_POLL_MS : false,
+    retry: (count, error) => !isForbidden(error) && count < 3,
+  })
+
+  return data?.data.some(isRunActive) ?? false
+}
+
 export type StartGenerationResult =
   { outcome: 'started' } | { outcome: 'already-active' }
 

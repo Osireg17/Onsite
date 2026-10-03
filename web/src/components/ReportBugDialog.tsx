@@ -112,7 +112,7 @@ export function ReportBugDialog() {
         }
         aria-label="Report a bug"
       />
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         <form onSubmit={handleSubmit} noValidate className="contents">
           <DialogHeader>
             <DialogTitle>Report a bug</DialogTitle>
@@ -121,48 +121,52 @@ export function ReportBugDialog() {
             </DialogDescription>
           </DialogHeader>
 
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="bug-title">Title</FieldLabel>
-              <input
-                id="bug-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                maxLength={MAX_TITLE_LENGTH}
-                aria-invalid={!!shown.title}
-                className={inputClass}
-              />
-              <FieldError>{shown.title}</FieldError>
-            </Field>
+          <div className="-mx-4 max-h-[50vh] overflow-y-auto px-4">
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="bug-title">Title</FieldLabel>
+                <input
+                  id="bug-title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={MAX_TITLE_LENGTH}
+                  aria-invalid={!!shown.title}
+                  className={inputClass}
+                />
+                <FieldError>{shown.title}</FieldError>
+              </Field>
 
-            <Field>
-              <FieldLabel htmlFor="bug-message">Description</FieldLabel>
-              <textarea
-                id="bug-message"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                maxLength={MAX_MESSAGE_LENGTH}
-                rows={5}
-                aria-invalid={!!shown.message}
-                className={inputClass}
-              />
-              <FieldError>{shown.message}</FieldError>
-            </Field>
+              <Field>
+                <FieldLabel htmlFor="bug-message">Description</FieldLabel>
+                <textarea
+                  id="bug-message"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  maxLength={MAX_MESSAGE_LENGTH}
+                  rows={5}
+                  aria-invalid={!!shown.message}
+                  className={inputClass}
+                />
+                <FieldError>{shown.message}</FieldError>
+              </Field>
 
-            <Field>
-              <FieldLabel htmlFor="bug-image">Screenshot (optional)</FieldLabel>
-              <input
-                id="bug-image"
-                type="file"
-                accept={IMAGE_TYPES.join(',')}
-                onChange={(e) => setImage(e.target.files?.[0] ?? null)}
-                aria-invalid={!!shown.image}
-                className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm"
-              />
-              <FieldError>{shown.image}</FieldError>
-              {image && !errors.image ? <ImagePreview file={image} /> : null}
-            </Field>
-          </FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="bug-image">
+                  Screenshot (optional)
+                </FieldLabel>
+                <input
+                  id="bug-image"
+                  type="file"
+                  accept={IMAGE_TYPES.join(',')}
+                  onChange={(e) => setImage(e.target.files?.[0] ?? null)}
+                  aria-invalid={!!shown.image}
+                  className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm"
+                />
+                <FieldError>{shown.image}</FieldError>
+                {image && !errors.image ? <ImagePreview file={image} /> : null}
+              </Field>
+            </FieldGroup>
+          </div>
 
           <DialogFooter>
             <Button

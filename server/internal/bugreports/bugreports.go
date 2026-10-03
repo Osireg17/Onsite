@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -49,7 +50,8 @@ type Input struct {
 //   - Blank or over-long title or message, an oversize image, or an image that
 //     is not png/jpeg/gif/webp → ErrInvalid, nothing uploaded.
 //   - Bucket upload failure → error, no row.
-//   - Insert failure → error, uploaded image rolled back.
+//   - Insert failure → error, uploaded image rolled back, even if ctx is already
+//     cancelled.
 func Create(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, userID string, in Input) (uuid.UUID, error) {
 	title := strings.TrimSpace(in.Title)
 	message := strings.TrimSpace(in.Message)
@@ -74,11 +76,23 @@ func Create(ctx context.Context, pool *pgxpool.Pool, bucket *storage.Client, use
 	)
 	if err != nil {
 		if imageKey != nil {
-			bucket.Delete(ctx, []string{*imageKey}) //nolint:errcheck // best-effort rollback; failures are logged inside Delete
+			deleteImage(ctx, bucket, *imageKey)
 		}
 		return uuid.Nil, fmt.Errorf("bugreports: saving report: %w", err)
 	}
 	return id, nil
+}
+
+// rollbackTimeout bounds the cleanup delete, which must outlive the request.
+const rollbackTimeout = 5 * time.Second
+
+// deleteImage removes an uploaded image on a context detached from ctx's
+// cancellation: the insert often fails precisely because ctx was cancelled or
+// timed out, and the delete must still go through or the object is orphaned.
+func deleteImage(ctx context.Context, bucket *storage.Client, key string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	bucket.Delete(cleanupCtx, []string{key}) //nolint:errcheck // best-effort rollback; failures are logged inside Delete
 }
 
 // validate checks the trimmed fields and image, returning the image's content

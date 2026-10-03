@@ -2,9 +2,12 @@ package bugreports
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/osiobomighie/onsite/server/internal/storage/storagetest"
 )
 
 var (
@@ -73,5 +76,18 @@ func TestValidate_LengthLimitsCountCharactersNotBytes(t *testing.T) {
 	title := strings.Repeat("é", MaxTitleLen)
 	if _, _, err := validate(title, "message", nil); err != nil {
 		t.Fatalf("title of %d multi-byte characters should be valid: %v", MaxTitleLen, err)
+	}
+}
+
+func TestDeleteImage_SucceedsWithCancelledContext(t *testing.T) {
+	objects := map[string][]byte{"bug-reports/x.png": pngBytes}
+	bucket := storagetest.NewFakeBucket(t, objects)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	deleteImage(ctx, bucket, "bug-reports/x.png")
+
+	if len(objects) != 0 {
+		t.Fatalf("object was not deleted under a cancelled context: %d left", len(objects))
 	}
 }

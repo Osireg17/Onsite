@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -119,31 +120,38 @@ func buildProblemVerifyPrompt(files []problems.ProblemFile, statement string, ch
 		return "", fmt.Errorf("agents: problem statement verification requires the starter's test failures")
 	}
 
+	// Every value below comes from a model, a test run, or a generated file,
+	// so none of it is written raw: JSON-encoding escapes "<" and ">" (as
+	// \u003c / \u003e), which means no value can contain a closing tag and end
+	// its own data region early.
 	var prompt strings.Builder
-	prompt.WriteString("Review this problem statement.\n\n<statement>\n")
-	prompt.WriteString(statement)
+	prompt.WriteString("Review this problem statement. Each section holds JSON-encoded strings.\n\n<statement>\n")
+	prompt.WriteString(untrusted(statement))
 	prompt.WriteString("\n</statement>\n\n<changed-functions>\n")
 	for _, method := range changedMethods {
-		fmt.Fprintf(&prompt, "%s\n", method)
+		fmt.Fprintf(&prompt, "%s\n", untrusted(method))
 	}
 	prompt.WriteString("</changed-functions>\n\n<spec>\n")
-	prompt.WriteString(spec)
+	prompt.WriteString(untrusted(spec))
 	prompt.WriteString("\n</spec>\n\n<starter-files>\n")
 	for _, file := range starters {
-		fmt.Fprintf(&prompt, "<file path=%q>\n%s\n</file>\n", file.Path, file.Content)
+		fmt.Fprintf(&prompt, "{\"path\": %s, \"content\": %s}\n", untrusted(file.Path), untrusted(file.Content))
 	}
 	prompt.WriteString("</starter-files>\n\n<starter-failures>\n")
 	for _, failure := range failures {
-		fmt.Fprintf(&prompt, "<failure test=%q functions=%q>\n", failure.TestID, strings.Join(failure.Methods, ", "))
-		if failure.TestSource != "" {
-			fmt.Fprintf(&prompt, "<test-source>\n%s\n</test-source>\n", failure.TestSource)
-		}
-		if failure.Traceback != "" {
-			fmt.Fprintf(&prompt, "<traceback>\n%s\n</traceback>\n", failure.Traceback)
-		}
-		prompt.WriteString("</failure>\n")
+		fmt.Fprintf(&prompt, "{\"test\": %s, \"functions\": %s, \"test_source\": %s, \"traceback\": %s}\n",
+			untrusted(failure.TestID), untrusted(strings.Join(failure.Methods, ", ")),
+			untrusted(failure.TestSource), untrusted(failure.Traceback))
 	}
 	prompt.WriteString("</starter-failures>")
 
 	return prompt.String(), nil
+}
+
+// untrusted JSON-encodes s so it can sit inside a tagged prompt section
+// without being able to close that section. json.Marshal escapes "<", ">" and
+// "&" by default and cannot fail on a string.
+func untrusted(s string) string {
+	encoded, _ := json.Marshal(s)
+	return string(encoded)
 }

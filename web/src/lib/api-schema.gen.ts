@@ -218,7 +218,7 @@ export interface components {
             content: string;
             path: string;
             /** @enum {string} */
-            role: "source" | "spec" | "starter" | "test";
+            role: "source" | "spec" | "starter" | "test" | "problem";
         };
         RunTestsRequest: {
             files: components["schemas"]["SubmissionFile"][];

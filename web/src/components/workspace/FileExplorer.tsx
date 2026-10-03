@@ -6,6 +6,7 @@ const roleLabel: Record<ProblemFileRole, string> = {
   starter: 'editable',
   test: 'read-only',
   spec: 'spec',
+  problem: 'problem',
 }
 
 const roleDotClass: Record<ProblemFileRole, string> = {
@@ -13,6 +14,7 @@ const roleDotClass: Record<ProblemFileRole, string> = {
   starter: 'bg-green-400',
   test: 'bg-amber-400',
   spec: 'bg-purple-400',
+  problem: 'bg-purple-400',
 }
 
 interface FileExplorerProps {
@@ -26,8 +28,11 @@ export function FileExplorer({
   activeFile,
   onFileSelect,
 }: FileExplorerProps) {
-  // source = reference solution (answer key) — never shown to candidates
-  const visible = files.filter((f) => f.role !== 'spec' && f.role !== 'source')
+  // source = reference solution (answer key) — never shown to candidates;
+  // spec and problem are rendered as docs in the sidebar, not opened as files
+  const visible = files.filter(
+    (f) => f.role !== 'spec' && f.role !== 'source' && f.role !== 'problem',
+  )
 
   return (
     <ul className="space-y-0.5 p-2">

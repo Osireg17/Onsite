@@ -24,13 +24,17 @@ const (
 	RoleStarter FileRole = "starter"
 	// RoleTest is a read-only test file written against the spec.
 	RoleTest FileRole = "test"
+	// RoleProblem is the candidate-facing problem statement: what the
+	// codebase does and what the candidate must fix, finish, or add. Distinct
+	// from RoleSpec, which documents the API without saying what to do.
+	RoleProblem FileRole = "problem"
 )
 
 // ProblemFile is one file belonging to a generated problem.
 type ProblemFile struct {
 	Path    string   `json:"path"`
 	Content string   `json:"content"`
-	Role    FileRole `json:"role" enum:"source,spec,starter,test"`
+	Role    FileRole `json:"role" enum:"source,spec,starter,test,problem"`
 }
 
 // ValidPath reports whether p is safe to use as a relative file path — under

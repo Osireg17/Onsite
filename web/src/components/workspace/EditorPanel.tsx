@@ -45,9 +45,10 @@ export function EditorPanel({
   // Disable both actions while either is in flight so a candidate can't fire a
   // second grade — or a Submit — on top of one already running.
   const isBusy = isRunning || isSubmitting
-  // source = reference solution — hidden from candidates; spec = rendered in sidebar
+  // source = reference solution — hidden from candidates; spec and problem =
+  // rendered in sidebar
   const editorFiles = files.filter(
-    (f) => f.role !== 'spec' && f.role !== 'source',
+    (f) => f.role !== 'spec' && f.role !== 'source' && f.role !== 'problem',
   )
   const activeFileMeta = editorFiles.find((f) => f.path === activeFile)
   const isReadOnly = activeFileMeta?.role === 'test'

@@ -1,3 +1,11 @@
+import { useState } from 'react'
+import {
+  ChevronDown,
+  ChevronRight,
+  FileCode2,
+  Folder,
+  FolderOpen,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProblemFile, ProblemFileRole } from '@/lib/types'
 
@@ -9,12 +17,42 @@ const roleLabel: Record<ProblemFileRole, string> = {
   problem: 'problem',
 }
 
-const roleDotClass: Record<ProblemFileRole, string> = {
-  source: 'bg-blue-400',
-  starter: 'bg-green-400',
-  test: 'bg-amber-400',
-  spec: 'bg-purple-400',
-  problem: 'bg-purple-400',
+const roleIconClass: Record<ProblemFileRole, string> = {
+  source: 'text-blue-400',
+  starter: 'text-green-500',
+  test: 'text-amber-500',
+  spec: 'text-purple-400',
+  problem: 'text-purple-400',
+}
+
+interface FolderNode {
+  name: string
+  path: string
+  folders: FolderNode[]
+  files: ProblemFile[]
+}
+
+/**
+ * Groups flat file paths into a folder tree. Files keep their incoming order
+ * within a folder; folders are listed before the files beside them.
+ */
+function buildTree(files: ProblemFile[]): FolderNode {
+  const root: FolderNode = { name: '', path: '', folders: [], files: [] }
+  for (const file of files) {
+    const segments = file.path.split('/')
+    let node = root
+    for (const name of segments.slice(0, -1)) {
+      const path = node.path ? `${node.path}/${name}` : name
+      let child = node.folders.find((f) => f.path === path)
+      if (!child) {
+        child = { name, path, folders: [], files: [] }
+        node.folders.push(child)
+      }
+      node = child
+    }
+    node.files.push(file)
+  }
+  return root
 }
 
 interface FileExplorerProps {
@@ -33,29 +71,62 @@ export function FileExplorer({
   const visible = files.filter(
     (f) => f.role !== 'spec' && f.role !== 'source' && f.role !== 'problem',
   )
+  const tree = buildTree(visible)
 
   return (
-    <ul className="space-y-0.5 p-2">
-      {visible.map((file) => (
+    <div className="p-2 text-sm">
+      <FolderContents
+        node={tree}
+        depth={0}
+        activeFile={activeFile}
+        onFileSelect={onFileSelect}
+      />
+    </div>
+  )
+}
+
+interface FolderContentsProps {
+  node: FolderNode
+  depth: number
+  activeFile: string
+  onFileSelect: (path: string) => void
+}
+
+function FolderContents({
+  node,
+  depth,
+  activeFile,
+  onFileSelect,
+}: FolderContentsProps) {
+  return (
+    <ul className="space-y-0.5">
+      {node.folders.map((folder) => (
+        <FolderRow
+          key={folder.path}
+          folder={folder}
+          depth={depth}
+          activeFile={activeFile}
+          onFileSelect={onFileSelect}
+        />
+      ))}
+      {node.files.map((file) => (
         <li key={file.path}>
           <button
             type="button"
             onClick={() => onFileSelect(file.path)}
+            style={{ paddingLeft: `${depth * 12 + 8}px` }}
             className={cn(
-              'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-mono transition-colors',
+              'flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left transition-colors',
               activeFile === file.path
                 ? 'bg-accent text-accent-foreground'
                 : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
             )}
           >
-            <span
-              className={cn(
-                'size-1.5 shrink-0 rounded-full',
-                roleDotClass[file.role],
-              )}
+            <FileCode2
+              className={cn('size-4 shrink-0', roleIconClass[file.role])}
               aria-label={roleLabel[file.role]}
             />
-            <span className="truncate">{file.path}</span>
+            <span className="truncate">{file.path.split('/').pop()}</span>
             {file.role === 'test' && (
               <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
                 read-only
@@ -65,5 +136,40 @@ export function FileExplorer({
         </li>
       ))}
     </ul>
+  )
+}
+
+function FolderRow({
+  folder,
+  depth,
+  activeFile,
+  onFileSelect,
+}: FolderContentsProps & { folder: FolderNode }) {
+  const [open, setOpen] = useState(true)
+  const Chevron = open ? ChevronDown : ChevronRight
+  const FolderIcon = open ? FolderOpen : Folder
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        style={{ paddingLeft: `${depth * 12 + 4}px` }}
+        className="flex w-full items-center gap-1.5 rounded-md py-1.5 pr-2 text-left text-foreground transition-colors hover:bg-accent/50"
+      >
+        <Chevron className="size-4 shrink-0 text-muted-foreground" />
+        <FolderIcon className="size-4 shrink-0 text-amber-500" />
+        <span className="truncate">{folder.name}</span>
+      </button>
+      {open && (
+        <FolderContents
+          node={folder}
+          depth={depth + 1}
+          activeFile={activeFile}
+          onFileSelect={onFileSelect}
+        />
+      )}
+    </li>
   )
 }

@@ -112,10 +112,22 @@ describe('Sidebar', () => {
 
   it('renders the file explorer in the explorer view, hiding the spec file', () => {
     renderSidebar({ view: 'explorer' })
-    expect(screen.getByText('src/cart.py')).toBeInTheDocument()
-    expect(screen.getByText('tests/test_cart.py')).toBeInTheDocument()
+    expect(screen.getByText('src')).toBeInTheDocument()
+    expect(screen.getByText('cart.py')).toBeInTheDocument()
+    expect(screen.getByText('tests')).toBeInTheDocument()
+    expect(screen.getByText('test_cart.py')).toBeInTheDocument()
     // spec and source files are never listed for the candidate
     expect(screen.queryByText('README.md')).not.toBeInTheDocument()
+  })
+
+  it('selects a file by its full path and collapses folders', () => {
+    const { props } = renderSidebar({ view: 'explorer' })
+    fireEvent.click(screen.getByText('cart.py'))
+    expect(props.onFileSelect).toHaveBeenCalledWith('src/cart.py')
+
+    fireEvent.click(screen.getByRole('button', { name: 'src' }))
+    expect(screen.queryByText('cart.py')).not.toBeInTheDocument()
+    expect(screen.getByText('test_cart.py')).toBeInTheDocument()
   })
 
   it('reports the view the user picked', () => {

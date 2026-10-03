@@ -51,6 +51,9 @@ func ReportBugHandler(reporter bugReporter) func(context.Context, *ReportBugInpu
 			if err != nil {
 				return nil, huma.Error400BadRequest("could not read image")
 			}
+			if len(data) > bugreports.MaxImageBytes {
+				return nil, huma.Error413RequestEntityTooLarge("image must be 5 MiB or smaller")
+			}
 			report.Image = data
 		}
 

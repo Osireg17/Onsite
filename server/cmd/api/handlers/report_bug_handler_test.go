@@ -170,6 +170,52 @@ func TestReportBugHandler_413WhenDeclaredLengthOverCap(t *testing.T) {
 	}
 }
 
+func TestReportBugHandler_413WhenImageIsOneByteOverCap(t *testing.T) {
+	rec := &recordingReporter{}
+	api := newTestAPI(t, Deps{ReportBug: rec.report})
+
+	// Within the body cap (it has headroom for the text fields), so only the
+	// handler's own image check can reject it.
+	image := append(bytes.Clone(pngHeader), make([]byte, bugreports.MaxImageBytes+1-len(pngHeader))...)
+	ct, body := multipartBody(t, validFields(), bugPart{"image", "big.png", "image/png", image})
+	w := api.Post("/bug-reports", ct, body)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413, got %d: %s", w.Code, w.Body.String())
+	}
+	if rec.calls != 0 {
+		t.Fatal("reporter must not run for an oversize image")
+	}
+}
+
+func TestReportBugHandler_AcceptsImageExactlyAtCap(t *testing.T) {
+	rec := &recordingReporter{}
+	api := newTestAPI(t, Deps{ReportBug: rec.report})
+
+	image := append(bytes.Clone(pngHeader), make([]byte, bugreports.MaxImageBytes-len(pngHeader))...)
+	ct, body := multipartBody(t, validFields(), bugPart{"image", "max.png", "image/png", image})
+	w := api.Post("/bug-reports", ct, body)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestReportBugOperation_ContractMatchesBehaviour(t *testing.T) {
+	api := newTestAPI(t, Deps{})
+	op := operations(api)["POST /bug-reports"]
+
+	if op.RequestBody == nil || !op.RequestBody.Required {
+		t.Error("the multipart request body must be documented as required")
+	}
+	// Every status the handler can emit must be documented.
+	for _, code := range []string{"400", "401", "413", "422", "429"} {
+		if op.Responses[code] == nil {
+			t.Errorf("response %s is not documented", code)
+		}
+	}
+}
+
 func TestReportBugHandler_RejectsOversizeBodyWithUnknownLength(t *testing.T) {
 	rec := &recordingReporter{}
 	api := newTestAPI(t, Deps{ReportBug: rec.report})

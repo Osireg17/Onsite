@@ -167,8 +167,11 @@ func register(api huma.API, d Deps, auth authFactory, limits GradingLimits) {
 		DefaultStatus:   http.StatusCreated,
 		BodyReadTimeout: bugReportReadTimeout,
 		Errors: []int{
-			http.StatusUnauthorized, http.StatusRequestEntityTooLarge,
+			http.StatusBadRequest, http.StatusUnauthorized, http.StatusRequestEntityTooLarge,
 			http.StatusUnprocessableEntity, http.StatusTooManyRequests,
 		},
 	}, bugReportGuards...), ReportBugHandler(d.ReportBug))
+	// Huma marks every decoded multipart body optional, but title and message
+	// are required, so say so in the contract.
+	api.OpenAPI().Paths["/bug-reports"].Post.RequestBody.Required = true
 }

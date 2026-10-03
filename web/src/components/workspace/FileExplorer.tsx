@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
-  FileCode2,
+  File,
   Folder,
   FolderOpen,
 } from 'lucide-react'
@@ -74,13 +74,18 @@ export function FileExplorer({
   const tree = buildTree(visible)
 
   return (
-    <div className="p-2 text-sm">
-      <FolderContents
-        node={tree}
-        depth={0}
-        activeFile={activeFile}
-        onFileSelect={onFileSelect}
-      />
+    <div className="text-sm">
+      <div className="border-b px-3 py-3 text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+        Explorer
+      </div>
+      <div className="py-2">
+        <FolderContents
+          node={tree}
+          depth={0}
+          activeFile={activeFile}
+          onFileSelect={onFileSelect}
+        />
+      </div>
     </div>
   )
 }
@@ -99,7 +104,7 @@ function FolderContents({
   onFileSelect,
 }: FolderContentsProps) {
   return (
-    <ul className="space-y-0.5">
+    <ul>
       {node.folders.map((folder) => (
         <FolderRow
           key={folder.path}
@@ -114,16 +119,17 @@ function FolderContents({
           <button
             type="button"
             onClick={() => onFileSelect(file.path)}
-            style={{ paddingLeft: `${depth * 12 + 8}px` }}
+            style={{ paddingLeft: `${depth * 16 + 12}px` }}
             className={cn(
-              'flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left transition-colors',
+              'flex w-full items-center gap-2.5 py-2 pr-3 text-left transition-colors',
               activeFile === file.path
                 ? 'bg-accent text-accent-foreground'
                 : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
             )}
           >
-            <FileCode2
-              className={cn('size-4 shrink-0', roleIconClass[file.role])}
+            <File
+              className={cn('size-5 shrink-0', roleIconClass[file.role])}
+              strokeWidth={1.5}
               aria-label={roleLabel[file.role]}
             />
             <span className="truncate">{file.path.split('/').pop()}</span>
@@ -155,20 +161,33 @@ function FolderRow({
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        style={{ paddingLeft: `${depth * 12 + 4}px` }}
-        className="flex w-full items-center gap-1.5 rounded-md py-1.5 pr-2 text-left text-foreground transition-colors hover:bg-accent/50"
+        style={{ paddingLeft: `${depth * 16 + 8}px` }}
+        className="flex w-full items-center gap-2 py-2 pr-3 text-left text-foreground transition-colors hover:bg-accent/50"
       >
-        <Chevron className="size-4 shrink-0 text-muted-foreground" />
-        <FolderIcon className="size-4 shrink-0 text-amber-500" />
+        <Chevron
+          className="size-4 shrink-0 text-muted-foreground"
+          strokeWidth={1.5}
+        />
+        <FolderIcon
+          className="size-5 shrink-0 text-amber-500"
+          strokeWidth={1.5}
+        />
         <span className="truncate">{folder.name}</span>
       </button>
       {open && (
-        <FolderContents
-          node={folder}
-          depth={depth + 1}
-          activeFile={activeFile}
-          onFileSelect={onFileSelect}
-        />
+        <div className="relative">
+          <span
+            aria-hidden
+            className="absolute inset-y-0 w-px bg-border"
+            style={{ left: `${depth * 16 + 16}px` }}
+          />
+          <FolderContents
+            node={folder}
+            depth={depth + 1}
+            activeFile={activeFile}
+            onFileSelect={onFileSelect}
+          />
+        </div>
       )}
     </li>
   )

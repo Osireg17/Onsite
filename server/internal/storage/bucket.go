@@ -48,12 +48,21 @@ func NewClient(ctx context.Context, endpoint, region, bucket, accessKeyID, secre
 
 // Upload writes content to key, overwriting any existing object at that key.
 func (c *Client) Upload(ctx context.Context, key string, content []byte) error {
-	_, err := c.s3.PutObject(ctx, &s3.PutObjectInput{
+	return c.UploadWithContentType(ctx, key, content, "")
+}
+
+// UploadWithContentType is Upload plus a stored Content-Type. An empty
+// contentType leaves it unset.
+func (c *Client) UploadWithContentType(ctx context.Context, key string, content []byte, contentType string) error {
+	input := &s3.PutObjectInput{
 		Bucket: aws.String(c.bucket),
 		Key:    aws.String(key),
 		Body:   bytes.NewReader(content),
-	})
-	if err != nil {
+	}
+	if contentType != "" {
+		input.ContentType = aws.String(contentType)
+	}
+	if _, err := c.s3.PutObject(ctx, input); err != nil {
 		return fmt.Errorf("storage: uploading %q: %w", key, err)
 	}
 	return nil

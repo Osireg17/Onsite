@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
+	"github.com/osiobomighie/onsite/server/internal/bugreports"
 	"github.com/osiobomighie/onsite/server/internal/middleware"
 )
 
@@ -35,6 +36,7 @@ type Deps struct {
 	ListSubmissionHistory submissionHistoryLister
 	CreateSubmission      submissionCreator
 	RunTests              runner
+	ReportBug             bugReporter
 }
 
 type authFactory = middleware.AuthFactory
@@ -44,6 +46,16 @@ type authFactory = middleware.AuthFactory
 // file-count caps live in submissions.ValidateCandidateFiles. Huma rejects a
 // larger body with 413 before decoding it.
 const maxGradingBodyBytes = 2 << 20
+
+// maxBugReportBodyBytes is the image cap plus headroom for the text fields and
+// multipart framing.
+const maxBugReportBodyBytes = bugreports.MaxImageBytes + 64<<10
+
+const (
+	bugReportsPerWindow  = 10
+	bugReportWindow      = time.Hour
+	bugReportReadTimeout = 30 * time.Second
+)
 
 // GradingLimits protects the Judge0 quota shared by create-submission and
 // run-tests.
@@ -137,4 +149,29 @@ func register(api huma.API, d Deps, auth authFactory, limits GradingLimits) {
 			http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable,
 		},
 	}, gradingGuards...), RunTestsHandler(d.RunTests))
+
+	// Own limiter: bug reports must not eat the grading budget, and vice versa.
+	bugReportGuards := []authFactory{
+		auth,
+		middleware.PerUserRateLimit(bugReportsPerWindow, bugReportWindow),
+		middleware.MaxBodyBytes(maxBugReportBodyBytes),
+	}
+
+	huma.Register(api, middleware.Secure(api, huma.Operation{
+		OperationID:     "report-bug",
+		Method:          http.MethodPost,
+		Path:            "/bug-reports",
+		Summary:         "Report a bug",
+		Description:     "Stores a bug report with an optional screenshot. Sent as multipart/form-data.",
+		Tags:            []string{"bug-reports"},
+		DefaultStatus:   http.StatusCreated,
+		BodyReadTimeout: bugReportReadTimeout,
+		Errors: []int{
+			http.StatusBadRequest, http.StatusUnauthorized, http.StatusRequestEntityTooLarge,
+			http.StatusUnprocessableEntity, http.StatusTooManyRequests,
+		},
+	}, bugReportGuards...), ReportBugHandler(d.ReportBug))
+	// Huma marks every decoded multipart body optional, but title and message
+	// are required, so say so in the contract.
+	api.OpenAPI().Paths["/bug-reports"].Post.RequestBody.Required = true
 }

@@ -4,6 +4,7 @@ import {
   createRouter,
 } from '@tanstack/react-router'
 import { ClerkProvider } from '@clerk/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
@@ -42,7 +43,9 @@ async function renderRoute(initialEntry: string) {
   render(
     <ThemeProvider>
       <ClerkProvider publishableKey={TEST_CLERK_PUBLISHABLE_KEY}>
-        <RouterProvider router={router} />
+        <QueryClientProvider client={new QueryClient()}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
       </ClerkProvider>
     </ThemeProvider>,
   )

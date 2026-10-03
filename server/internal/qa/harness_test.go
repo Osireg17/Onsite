@@ -85,6 +85,56 @@ func TestRunHarness_PassesWhenReferencePassesAndStarterFailsExactlyChangedMethod
 	}
 }
 
+func TestRunHarness_PassReportsTheStarterFailuresAndOnlyThose(t *testing.T) {
+	client := newFakeJudge0(t, []string{passingOutput, failingAddOutput})
+
+	result, err := RunHarness(context.Background(), client, harnessFiles, []string{"add"}, harnessMethodTests)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(result.StarterFailures) != 1 {
+		t.Fatalf("expected exactly the one failing test, got %#v", result.StarterFailures)
+	}
+	got := result.StarterFailures[0]
+	if got.TestID != "test_main.py::test_add" || !slices.Equal(got.Methods, []string{"add"}) {
+		t.Fatalf("expected test_add filed under add, got %#v", got)
+	}
+}
+
+func TestRunHarness_RejectionCarriesNoStarterFailures(t *testing.T) {
+	client := newFakeJudge0(t, []string{passingOutput, bothFailOutput})
+
+	result, err := RunHarness(context.Background(), client, harnessFiles, []string{"add"}, harnessMethodTests)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if result.Passed {
+		t.Fatal("expected the gate to fail")
+	}
+	if len(result.StarterFailures) != 0 {
+		t.Fatalf("a rejected run must not report starter failures, got %#v", result.StarterFailures)
+	}
+}
+
+func TestStarterFailures_AttachesTracebackAndSource(t *testing.T) {
+	tests := []problems.ProblemFile{{
+		Path:    "test_main.py",
+		Content: "def test_add():\n    assert add(1, 2) == 3\n",
+		Role:    problems.RoleTest,
+	}}
+	outcomes := map[string]bool{"test_main.py::test_add": false, "test_main.py::test_sub": true}
+	stderr := "---TRACEBACK test_main.py::test_add\nAssertionError: -1 != 3\n"
+
+	got := starterFailures(outcomes, []string{"test_main.py::test_add", "test_main.py::test_sub"}, harnessMethodTests, tests, stderr)
+
+	if len(got) != 1 {
+		t.Fatalf("expected one failure, got %#v", got)
+	}
+	if !strings.Contains(got[0].Traceback, "-1 != 3") || !strings.Contains(got[0].TestSource, "assert add(1, 2) == 3") {
+		t.Fatalf("expected traceback and test source, got %#v", got[0])
+	}
+}
+
 func TestRunHarness_FailsWhenReferenceFailsATest(t *testing.T) {
 	client := newFakeJudge0(t, []string{failingAddOutput})
 

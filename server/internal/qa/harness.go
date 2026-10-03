@@ -45,6 +45,11 @@ const (
 	// for a method the transform reported changing — a transform defect
 	// (the injected change isn't a real, test-visible defect).
 	CategoryStarterUnderFailed Category = "starter_under_failed"
+	// CategoryProblemStatement means the candidate-facing problem statement
+	// could not be made to match the starter's real failures within the
+	// retry budget — a problem-statement-agent defect. Produced by the
+	// pipeline, not by RunHarness itself.
+	CategoryProblemStatement Category = "problem_statement"
 )
 
 // Result is the harness's verdict for one generated problem. Passed is the
@@ -53,13 +58,22 @@ const (
 // Reasons[i] — since a single Result can carry reasons from more than one
 // check (see checkStarter). Diagnostics carries extra, cheaply-derived
 // context for a CategoryReference/CategoryReferenceCrashed failure — see
-// ReferenceFailureDiagnostic.
+// ReferenceFailureDiagnostic. StarterFailures is populated only when Passed
+// is true: the tests the starter failed, with the evidence of how, so a later
+// stage can check the problem statement against what a candidate will
+// actually see.
 type Result struct {
-	Passed      bool
-	Reasons     []string
-	Categories  []Category
-	Diagnostics []ReferenceFailureDiagnostic `json:"diagnostics,omitempty"`
+	Passed          bool
+	Reasons         []string
+	Categories      []Category
+	Diagnostics     []ReferenceFailureDiagnostic `json:"diagnostics,omitempty"`
+	StarterFailures []StarterFailure             `json:"starter_failures,omitempty"`
 }
+
+// StarterFailure is one test the starter code failed on a passing run: the
+// observable symptom a candidate sees before fixing anything. Same shape as
+// ReferenceFailureDiagnostic, built by the same helpers.
+type StarterFailure ReferenceFailureDiagnostic
 
 // ReferenceFailureDiagnostic is extra, cheaply-derived context attached to a
 // CategoryReference or CategoryReferenceCrashed failure, to help judge later
@@ -111,11 +125,28 @@ func RunHarness(ctx context.Context, client *judge0.Client, files []problems.Pro
 		return result, nil
 	}
 
-	starterOutcomes, _, err := runSuite(ctx, client, starters, tests)
+	starterOutcomes, starterStderr, err := runSuite(ctx, client, starters, tests)
 	if err != nil {
 		return Result{}, fmt.Errorf("qa: running starter code: %w", err)
 	}
-	return checkStarter(starterOutcomes, allTestIDs, changedMethods, methodTests), nil
+	result := checkStarter(starterOutcomes, allTestIDs, changedMethods, methodTests)
+	if result.Passed {
+		result.StarterFailures = starterFailures(starterOutcomes, allTestIDs, methodTests, tests, starterStderr)
+	}
+	return result, nil
+}
+
+// starterFailures builds one StarterFailure per test the starter failed, in
+// allTestIDs order. Only called once checkStarter has confirmed the starter
+// failed exactly the tests tied to what changed.
+func starterFailures(outcomes map[string]bool, allTestIDs []string, methodTests map[string][]string, testFiles []problems.ProblemFile, stderr string) []StarterFailure {
+	var failures []StarterFailure
+	for _, id := range allTestIDs {
+		if !outcomes[id] {
+			failures = append(failures, StarterFailure(referenceFailureDiagnostic(id, methodTests, testFiles, stderr)))
+		}
+	}
+	return failures
 }
 
 // checkTestCoverage verifies every test the runner actually discovered and

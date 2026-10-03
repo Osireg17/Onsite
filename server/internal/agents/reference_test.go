@@ -34,6 +34,8 @@ type fakeModel struct {
 	testSuiteIndex       int
 	problemResponses     []string
 	problemIndex         int
+	verifyResponses      []string
+	verifyIndex          int
 	apiErr               *goai.APIError
 	prompts              []string
 	providerOptions      []map[string]any
@@ -81,6 +83,18 @@ func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams
 		return &provider.GenerateResult{Text: f.testSuiteResponses[idx], FinishReason: provider.FinishStop}, nil
 	}
 
+	if params.System == problemVerifyAgentSystemPrompt {
+		response := `{"passed":true,"mismatches":[]}`
+		if len(f.verifyResponses) > 0 {
+			idx := f.verifyIndex
+			if idx >= len(f.verifyResponses) {
+				idx = len(f.verifyResponses) - 1
+			}
+			response = f.verifyResponses[idx]
+			f.verifyIndex++
+		}
+		return &provider.GenerateResult{Text: response, FinishReason: provider.FinishStop}, nil
+	}
 	if params.System == problemAgentSystemPrompt && len(f.problemResponses) > 0 {
 		idx := f.problemIndex
 		if idx >= len(f.problemResponses) {

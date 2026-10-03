@@ -16,13 +16,20 @@ import (
 
 const llmStageTimeout = 5 * time.Minute
 
+// maxProblemStatementRetries is how many times a statement the verifier
+// rejected is rewritten, with the verifier's feedback, before the whole
+// problem is discarded. So the verifier runs at most
+// maxProblemStatementRetries+1 times.
+const maxProblemStatementRetries = 2
+
 // GeneratePipeline runs the full content-generation pipeline for one sampled
 // seed: a reference implementation, followed by transform generation, then
 // the candidate-facing problem statement (written from the starter code, so
 // it can describe what the transform actually broke), then test-suite
 // generation seeded with the transform's changed-method names
 // (never its code or the nature of the change, so the test suite stays
-// blind to the defect itself), followed by the QA harness gate.
+// blind to the defect itself), followed by the QA harness gate, then a check
+// of the problem statement against the starter's real failures.
 //
 // Side effects:
 //   - Calls out to judge0Client while running the QA harness gate. No files
@@ -30,7 +37,8 @@ const llmStageTimeout = 5 * time.Minute
 //
 // Signals:
 //   - Any error from GenerateReference, GenerateTransform,
-//     GenerateProblemStatement, GenerateTestSuite, or qa.RunHarness (Judge0/infra failures, not gate failures) is wrapped
+//     GenerateProblemStatement, VerifyProblemStatement, GenerateTestSuite, or
+//     qa.RunHarness (Judge0/infra failures, not gate failures) is wrapped
 //     with which stage failed and returned.
 //   - Transform's self-reported changed method(s) not matching a key in
 //     test-suite's method_tests mapping → error, before the harness ever
@@ -39,6 +47,10 @@ const llmStageTimeout = 5 * time.Minute
 //   - A failed QA gate (reference fails a test, starter crashes, starter
 //     fails the wrong tests) is reported in the returned qa.Result, not as
 //     an error.
+//   - A problem statement the verifier still rejects after
+//     maxProblemStatementRetries rewrites is reported the same way, under
+//     qa.CategoryProblemStatement. The verifier only runs once the harness
+//     passes, since it needs the starter's real failures.
 func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0Client *judge0.Client, seed generation.SeedParams) ([]problems.ProblemFile, string, qa.Result, error) {
 	var referenceResult ReferenceResult
 	err := runLLMStage(ctx, "reference implementation generation", llmStageTimeout, func(stageCtx context.Context) error {
@@ -98,7 +110,68 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		return nil, "", qa.Result{}, fmt.Errorf("agents: QA harness failed: %w", err)
 	}
 
+	if !harnessResult.Passed {
+		return mergedFiles, referenceResult.Title, harnessResult, nil
+	}
+
+	finalStatement, rejectionReasons, err := refineProblemStatement(ctx, model, mergedFiles, problemFile, seed.TaskTypes, transformResult.ChangedMethods, harnessResult.StarterFailures)
+	if err != nil {
+		return nil, "", qa.Result{}, err
+	}
+	if len(rejectionReasons) > 0 {
+		return mergedFiles, referenceResult.Title, qa.Result{
+			Passed:     false,
+			Reasons:    rejectionReasons,
+			Categories: []qa.Category{qa.CategoryProblemStatement},
+		}, nil
+	}
+	for i := range mergedFiles {
+		if mergedFiles[i].Role == problems.RoleProblem {
+			mergedFiles[i] = finalStatement
+		}
+	}
+
 	return mergedFiles, referenceResult.Title, harnessResult, nil
+}
+
+// refineProblemStatement checks the problem statement against the starter's
+// real test failures and, while the verifier rejects it, rewrites it with the
+// verifier's feedback — at most maxProblemStatementRetries times.
+//
+// Returns the accepted statement and no reasons, or the last statement and
+// one reason per unresolved verifier complaint once the retries run out; the
+// caller turns those into a rejected generation. An error means a stage could
+// not run at all (provider failure, timeout), not that the statement was
+// rejected.
+func refineProblemStatement(ctx context.Context, model provider.LanguageModel, files []problems.ProblemFile, statement problems.ProblemFile, taskTypes generation.TaskTypes, changedMethods []string, failures []qa.StarterFailure) (problems.ProblemFile, []string, error) {
+	for attempt := 0; ; attempt++ {
+		var verdict ProblemVerification
+		err := runLLMStage(ctx, "problem statement verification", llmStageTimeout, func(stageCtx context.Context) error {
+			var verifyErr error
+			verdict, verifyErr = VerifyProblemStatement(stageCtx, model, files, statement.Content, changedMethods, failures)
+			return verifyErr
+		})
+		if err != nil {
+			return problems.ProblemFile{}, nil, fmt.Errorf("agents: %w", err)
+		}
+		if verdict.Passed {
+			return statement, nil, nil
+		}
+
+		if attempt == maxProblemStatementRetries {
+			reasons := []string{fmt.Sprintf("problem statement still rejected after %d rewrite(s):", maxProblemStatementRetries)}
+			return statement, append(reasons, verdict.Mismatches...), nil
+		}
+
+		err = runLLMStage(ctx, "problem statement rewrite", llmStageTimeout, func(stageCtx context.Context) error {
+			var generateErr error
+			statement, generateErr = GenerateProblemStatement(stageCtx, model, files, taskTypes, changedMethods, verdict.Mismatches)
+			return generateErr
+		})
+		if err != nil {
+			return problems.ProblemFile{}, nil, fmt.Errorf("agents: %w", err)
+		}
+	}
 }
 
 // runLLMStage gives one model-backed pipeline stage a bounded share of the

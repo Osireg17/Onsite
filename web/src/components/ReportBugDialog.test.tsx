@@ -81,6 +81,34 @@ describe('ReportBugDialog', () => {
     )
   })
 
+  it('revokes the preview URL when the dialog closes', async () => {
+    await openDialog()
+    fireEvent.change(screen.getByLabelText('Screenshot (optional)'), {
+      target: { files: [new File(['x'], 's.png', { type: 'image/png' })] },
+    })
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() =>
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview'),
+    )
+  })
+
+  it('falls back to a generic message when a non-Error is thrown', async () => {
+    mutate.mockImplementation((_input, opts) => opts.onError('boom'))
+    await openDialog()
+    fill('Crash', 'It hangs')
+    fireEvent.click(screen.getByRole('button', { name: 'Send report' }))
+
+    expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        description: 'Something went wrong. Please try again.',
+      }),
+    )
+  })
+
   it('submits without an image', async () => {
     await openDialog()
     fill('Crash', 'It hangs')

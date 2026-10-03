@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bug } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -29,6 +29,30 @@ import { useReportBug } from '@/lib/queries/bugReports'
 const inputClass =
   'w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive'
 
+// The object URL is created and revoked in the same effect so every URL is
+// released, even if React discards or replays a render.
+function ImagePreview({ file }: { file: File }) {
+  const ref = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    const url = URL.createObjectURL(file)
+    if (ref.current) ref.current.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  return (
+    <img
+      ref={ref}
+      alt="Screenshot preview"
+      className="max-h-40 w-fit rounded-md border"
+    />
+  )
+}
+
+function errorDescription(error: unknown) {
+  return error instanceof Error && error.message
+    ? error.message
+    : 'Something went wrong. Please try again.'
+}
+
 export function ReportBugDialog() {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
@@ -39,18 +63,6 @@ export function ReportBugDialog() {
 
   const errors = validateBugReport(title, message, image)
   const shown = submitted ? errors : {}
-
-  const previewUrl = useMemo(
-    () => (image && !errors.image ? URL.createObjectURL(image) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- errors.image derives from image
-    [image],
-  )
-  useEffect(
-    () => () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl)
-    },
-    [previewUrl],
-  )
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
@@ -83,7 +95,7 @@ export function ReportBugDialog() {
           toast.add({
             type: 'error',
             title: 'Could not send the report',
-            description: error.message,
+            description: errorDescription(error),
           }),
       },
     )
@@ -148,13 +160,7 @@ export function ReportBugDialog() {
                 className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm"
               />
               <FieldError>{shown.image}</FieldError>
-              {previewUrl ? (
-                <img
-                  src={previewUrl}
-                  alt="Screenshot preview"
-                  className="max-h-40 w-fit rounded-md border"
-                />
-              ) : null}
+              {image && !errors.image ? <ImagePreview file={image} /> : null}
             </Field>
           </FieldGroup>
 

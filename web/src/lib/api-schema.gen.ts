@@ -1,4 +1,24 @@
 export interface paths {
+    "/bug-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a bug
+         * @description Stores a bug report with an optional screenshot. Sent as multipart/form-data.
+         */
+        post: operations["report-bug"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/problems": {
         parameters: {
             query?: never;
@@ -220,6 +240,10 @@ export interface components {
             /** @enum {string} */
             role: "source" | "spec" | "starter" | "test" | "problem";
         };
+        ReportBugResponse: {
+            /** Format: uuid */
+            id: string;
+        };
         RunTestsRequest: {
             files: components["schemas"]["SubmissionFile"][];
             /** Format: uuid */
@@ -252,6 +276,85 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "report-bug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description Optional screenshot, up to 5 MiB.
+                     */
+                    image?: string;
+                    /** @description What happened and how to reproduce it. */
+                    message: string;
+                    /** @description Short summary of the bug. */
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportBugResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-problems": {
         parameters: {
             query?: {

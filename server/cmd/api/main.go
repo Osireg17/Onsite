@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/osiobomighie/onsite/server/cmd/api/handlers"
+	"github.com/osiobomighie/onsite/server/internal/bugreports"
 	"github.com/osiobomighie/onsite/server/internal/health"
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/logging"
@@ -125,6 +126,9 @@ func main() {
 		},
 		RunTests: func(ctx context.Context, problemID uuid.UUID, files []submissions.CandidateFile) (*submissions.GradeResult, error) {
 			return submissions.Run(ctx, pool, storageClient, judge0Client, problemID, files)
+		},
+		ReportBug: func(ctx context.Context, userID string, in bugreports.Input) (uuid.UUID, error) {
+			return bugreports.Create(ctx, pool, storageClient, userID, in)
 		},
 	}, gradingLimits)
 

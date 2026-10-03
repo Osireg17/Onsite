@@ -72,3 +72,23 @@ func MaxInFlight(n int) AuthFactory {
 		}
 	}
 }
+
+// MaxBodyBytes rejects request bodies over limit with 413. Huma applies
+// Operation.MaxBodyBytes to JSON bodies only, not multipart, so multipart
+// operations need this. A declared Content-Length is checked up front; a body
+// that lies about it or is chunked is cut off by http.MaxBytesReader.
+//
+// Requires the chi adapter (uses humachi.Unwrap to reach the raw request).
+func MaxBodyBytes(limit int64) AuthFactory {
+	return func(api huma.API) func(huma.Context, func(huma.Context)) {
+		return func(ctx huma.Context, next func(huma.Context)) {
+			r, w := humachi.Unwrap(ctx)
+			if r.ContentLength > limit {
+				_ = huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, "request body too large")
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			next(ctx)
+		}
+	}
+}

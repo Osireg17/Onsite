@@ -9,7 +9,9 @@ type MonacoGlobal = {
   }
 }
 
-const PROBLEM_ID = 'e2e-layout-problem'
+// Must be a canonical UUID: the route guard 404s anything else without
+// fetching, so a non-UUID id means getProblem is never requested.
+const PROBLEM_ID = '00000000-0000-0000-0000-0000000000e2'
 
 const LONG_SPEC = [
   '# Logistics Service',

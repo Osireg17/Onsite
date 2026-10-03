@@ -133,7 +133,12 @@ function Workspace({
     loadInitialContents(userId, problemId, problem.files),
   )
   const [activeFile, setActiveFile] = useState<string>(initialFilePath)
-  const [sidebarView, setSidebarView] = useState<SidebarView>('problem')
+  // Problems generated before problem statements existed have only a README.
+  const problemContent =
+    problem.files.find((file) => file.role === 'problem')?.content ?? ''
+  const [sidebarView, setSidebarView] = useState<SidebarView>(
+    problemContent ? 'problem' : 'readme',
+  )
   const [submissionResult, setSubmissionResult] =
     useState<TestRunResult | null>(null)
   const [isRunning, setIsRunning] = useState(false)
@@ -248,6 +253,7 @@ function Workspace({
     <div className="min-h-0 flex-1 overflow-hidden">
       <WorkspaceLayout
         files={problem.files}
+        problemContent={problemContent}
         specContent={specContent}
         activeFile={activeFile}
         fileContents={fileContents}

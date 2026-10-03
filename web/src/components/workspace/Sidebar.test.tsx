@@ -36,6 +36,7 @@ function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props = {
     view: 'problem' as const,
     onViewChange: vi.fn(),
+    problemContent: '# Fix the cart\n\nThe total is wrong.',
     specContent: '# Shopping cart\n\nImplement the total.',
     files,
     activeFile: 'src/cart.py',
@@ -52,6 +53,7 @@ describe('Sidebar', () => {
   it('renders a tab for each view', () => {
     renderSidebar()
     expect(screen.getByRole('tab', { name: 'Problem' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'README' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument()
   })
@@ -74,19 +76,63 @@ describe('Sidebar', () => {
     )
   })
 
-  it('renders the spec markdown in the problem view', () => {
+  it('renders the problem statement in the problem view, not the README', () => {
     renderSidebar()
+    expect(
+      screen.getByRole('heading', { name: 'Fix the cart' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Shopping cart' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('renders the spec markdown in the README view', () => {
+    renderSidebar({ view: 'readme' })
     expect(
       screen.getByRole('heading', { name: 'Shopping cart' }),
     ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Fix the cart' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('hides the Problem tab for problems that have no statement', () => {
+    renderSidebar({ view: 'readme', problemContent: '' })
+    expect(
+      screen.queryByRole('tab', { name: 'Problem' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'README' })).toBeInTheDocument()
+  })
+
+  it('reports the README tab when it is picked', () => {
+    const { props } = renderSidebar()
+    fireEvent.click(screen.getByRole('tab', { name: 'README' }))
+    expect(props.onViewChange).toHaveBeenCalledWith('readme')
   })
 
   it('renders the file explorer in the explorer view, hiding the spec file', () => {
     renderSidebar({ view: 'explorer' })
-    expect(screen.getByText('src/cart.py')).toBeInTheDocument()
-    expect(screen.getByText('tests/test_cart.py')).toBeInTheDocument()
+    expect(screen.getByText('src')).toBeInTheDocument()
+    expect(screen.getByText('cart.py')).toBeInTheDocument()
+    expect(screen.getByText('tests')).toBeInTheDocument()
+    expect(screen.getByText('test_cart.py')).toBeInTheDocument()
     // spec and source files are never listed for the candidate
     expect(screen.queryByText('README.md')).not.toBeInTheDocument()
+  })
+
+  it('selects a file by its full path and collapses folders', () => {
+    const { props } = renderSidebar({ view: 'explorer' })
+    fireEvent.click(screen.getByText('cart.py'))
+    expect(props.onFileSelect).toHaveBeenCalledWith('src/cart.py')
+    // basenames collide across folders, so the full path stays reachable
+    expect(screen.getByText('cart.py').closest('button')).toHaveAttribute(
+      'title',
+      'src/cart.py',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'src' }))
+    expect(screen.queryByText('cart.py')).not.toBeInTheDocument()
+    expect(screen.getByText('test_cart.py')).toBeInTheDocument()
   })
 
   it('reports the view the user picked', () => {

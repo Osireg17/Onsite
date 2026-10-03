@@ -151,7 +151,7 @@ function FolderRow({
   depth,
   activeFile,
   onFileSelect,
-}: FolderContentsProps & { folder: FolderNode }) {
+}: Omit<FolderContentsProps, 'node'> & { folder: FolderNode }) {
   const [open, setOpen] = useState(true)
   const Chevron = open ? ChevronDown : ChevronRight
   const FolderIcon = open ? FolderOpen : Folder

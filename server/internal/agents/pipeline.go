@@ -119,10 +119,14 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		return nil, "", qa.Result{}, err
 	}
 	if len(rejectionReasons) > 0 {
+		categories := make([]qa.Category, len(rejectionReasons))
+		for i := range categories {
+			categories[i] = qa.CategoryProblemStatement
+		}
 		return mergedFiles, referenceResult.Title, qa.Result{
 			Passed:     false,
 			Reasons:    rejectionReasons,
-			Categories: []qa.Category{qa.CategoryProblemStatement},
+			Categories: categories,
 		}, nil
 	}
 	for i := range mergedFiles {
@@ -159,8 +163,13 @@ func refineProblemStatement(ctx context.Context, model provider.LanguageModel, f
 		}
 
 		if attempt == maxProblemStatementRetries {
-			reasons := []string{fmt.Sprintf("problem statement still rejected after %d rewrite(s):", maxProblemStatementRetries)}
-			return statement, append(reasons, verdict.Mismatches...), nil
+			// One reason per complaint, so qa.Result's parallel Reasons and
+			// Categories slices stay the same length.
+			reasons := make([]string, len(verdict.Mismatches))
+			for i, mismatch := range verdict.Mismatches {
+				reasons[i] = fmt.Sprintf("problem statement still rejected after %d rewrite(s): %s", maxProblemStatementRetries, mismatch)
+			}
+			return statement, reasons, nil
 		}
 
 		err = runLLMStage(ctx, "problem statement rewrite", llmStageTimeout, func(stageCtx context.Context) error {

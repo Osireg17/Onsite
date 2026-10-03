@@ -264,7 +264,7 @@ func TestGeneratePipeline_DiscardsStatementRejectedAfterTwoRewrites(t *testing.T
 		transformResponses: []string{pipelineTransformJSON},
 		testSuiteResponses: []string{pipelineTestSuiteJSON},
 		problemResponses:   []string{validProblemJSON, rewrittenProblemJSON, rewrittenProblemJSON},
-		verifyResponses:    []string{`{"passed":false,"mismatches":["names the wrong function"]}`},
+		verifyResponses:    []string{`{"passed":false,"mismatches":["names the wrong function","claims a symptom no failure shows"]}`},
 	}
 
 	_, _, harnessResult, err := GeneratePipeline(context.Background(), model, newFakePipelineJudge0(t, pipelinePassingOutput, pipelineFailingOutput), testSeed)
@@ -274,8 +274,13 @@ func TestGeneratePipeline_DiscardsStatementRejectedAfterTwoRewrites(t *testing.T
 	if harnessResult.Passed {
 		t.Fatal("expected the problem to be discarded")
 	}
-	if len(harnessResult.Categories) != 1 || harnessResult.Categories[0] != qa.CategoryProblemStatement {
-		t.Fatalf("expected the problem_statement category, got %v", harnessResult.Categories)
+	if len(harnessResult.Reasons) != 2 || len(harnessResult.Categories) != len(harnessResult.Reasons) {
+		t.Fatalf("Reasons and Categories are parallel slices; got %d reasons and %d categories", len(harnessResult.Reasons), len(harnessResult.Categories))
+	}
+	for _, category := range harnessResult.Categories {
+		if category != qa.CategoryProblemStatement {
+			t.Fatalf("expected the problem_statement category, got %v", harnessResult.Categories)
+		}
 	}
 	if !strings.Contains(strings.Join(harnessResult.Reasons, " "), "names the wrong function") {
 		t.Fatalf("expected the verifier's reason to be kept, got %v", harnessResult.Reasons)

@@ -32,6 +32,8 @@ type fakeModel struct {
 	transformIndex       int
 	testSuiteResponses   []string
 	testSuiteIndex       int
+	problemResponses     []string
+	problemIndex         int
 	apiErr               *goai.APIError
 	prompts              []string
 	providerOptions      []map[string]any
@@ -77,6 +79,15 @@ func (f *fakeModel) DoGenerate(_ context.Context, params provider.GenerateParams
 		}
 		f.testSuiteIndex++
 		return &provider.GenerateResult{Text: f.testSuiteResponses[idx], FinishReason: provider.FinishStop}, nil
+	}
+
+	if params.System == problemAgentSystemPrompt && len(f.problemResponses) > 0 {
+		idx := f.problemIndex
+		if idx >= len(f.problemResponses) {
+			idx = len(f.problemResponses) - 1
+		}
+		f.problemIndex++
+		return &provider.GenerateResult{Text: f.problemResponses[idx], FinishReason: provider.FinishStop}, nil
 	}
 
 	idx := len(f.prompts) - 1

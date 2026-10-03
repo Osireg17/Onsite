@@ -226,6 +226,7 @@ components:
             - spec
             - starter
             - test
+            - problem
           type: string
       required:
         - path

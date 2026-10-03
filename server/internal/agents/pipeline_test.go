@@ -13,6 +13,7 @@ import (
 
 	"github.com/osiobomighie/onsite/server/internal/judge0"
 	"github.com/osiobomighie/onsite/server/internal/problems"
+	"github.com/osiobomighie/onsite/server/internal/qa"
 	"github.com/zendev-sh/goai"
 )
 
@@ -211,6 +212,104 @@ func TestGeneratePipeline_PropagatesProblemStatementError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "problem statement") {
 		t.Fatalf("expected the error to name the problem statement stage, got %v", err)
+	}
+}
+
+const rewrittenProblemJSON = `{"statement":"A rewritten statement."}`
+
+func TestGeneratePipeline_RewritesRejectedStatementWithFeedback(t *testing.T) {
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON},
+		transformResponses: []string{pipelineTransformJSON},
+		testSuiteResponses: []string{pipelineTestSuiteJSON},
+		problemResponses:   []string{validProblemJSON, rewrittenProblemJSON},
+		verifyResponses: []string{
+			`{"passed":false,"mismatches":["claims add ignores its second argument, which no failure shows"]}`,
+			`{"passed":true,"mismatches":[]}`,
+		},
+	}
+
+	files, _, harnessResult, err := GeneratePipeline(context.Background(), model, newFakePipelineJudge0(t, pipelinePassingOutput, pipelineFailingOutput), testSeed)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if !harnessResult.Passed {
+		t.Fatalf("expected the rewrite to be accepted, got Reasons: %v", harnessResult.Reasons)
+	}
+
+	var statement string
+	for _, f := range files {
+		if f.Role == problems.RoleProblem {
+			statement = f.Content
+		}
+	}
+	if statement != "A rewritten statement." {
+		t.Fatalf("expected the rewritten statement to be the one kept, got %q", statement)
+	}
+
+	var rewritePrompt string
+	for _, p := range model.prompts {
+		if strings.Contains(p, "<reviewer-feedback>") {
+			rewritePrompt = p
+		}
+	}
+	if !strings.Contains(rewritePrompt, "ignores its second argument") {
+		t.Fatalf("expected the verifier's feedback in the rewrite prompt, got:\n%s", rewritePrompt)
+	}
+}
+
+func TestGeneratePipeline_DiscardsStatementRejectedAfterTwoRewrites(t *testing.T) {
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON},
+		transformResponses: []string{pipelineTransformJSON},
+		testSuiteResponses: []string{pipelineTestSuiteJSON},
+		problemResponses:   []string{validProblemJSON, rewrittenProblemJSON, rewrittenProblemJSON},
+		verifyResponses:    []string{`{"passed":false,"mismatches":["names the wrong function","claims a symptom no failure shows"]}`},
+	}
+
+	_, _, harnessResult, err := GeneratePipeline(context.Background(), model, newFakePipelineJudge0(t, pipelinePassingOutput, pipelineFailingOutput), testSeed)
+	if err != nil {
+		t.Fatalf("a rejected statement is a gate failure, not an error; got %v", err)
+	}
+	if harnessResult.Passed {
+		t.Fatal("expected the problem to be discarded")
+	}
+	if len(harnessResult.Reasons) != 2 || len(harnessResult.Categories) != len(harnessResult.Reasons) {
+		t.Fatalf("Reasons and Categories are parallel slices; got %d reasons and %d categories", len(harnessResult.Reasons), len(harnessResult.Categories))
+	}
+	for _, category := range harnessResult.Categories {
+		if category != qa.CategoryProblemStatement {
+			t.Fatalf("expected the problem_statement category, got %v", harnessResult.Categories)
+		}
+	}
+	if !strings.Contains(strings.Join(harnessResult.Reasons, " "), "names the wrong function") {
+		t.Fatalf("expected the verifier's reason to be kept, got %v", harnessResult.Reasons)
+	}
+	if model.problemIndex != 1+maxProblemStatementRetries || model.verifyIndex != 1+maxProblemStatementRetries {
+		t.Fatalf("expected %d writes and %d verifications, got %d and %d", 1+maxProblemStatementRetries, 1+maxProblemStatementRetries, model.problemIndex, model.verifyIndex)
+	}
+}
+
+func TestGeneratePipeline_SkipsVerificationWhenHarnessFails(t *testing.T) {
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON},
+		transformResponses: []string{pipelineTransformJSON},
+		testSuiteResponses: []string{pipelineTestSuiteJSON},
+		problemResponses:   []string{validProblemJSON},
+		verifyResponses:    []string{`{"passed":false,"mismatches":["should never be asked"]}`},
+	}
+
+	// The starter passes every test, so the harness rejects it before any
+	// failures exist to verify the statement against.
+	_, _, harnessResult, err := GeneratePipeline(context.Background(), model, newFakePipelineJudge0(t, pipelinePassingOutput, pipelinePassingOutput), testSeed)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if harnessResult.Passed {
+		t.Fatal("expected the harness to reject the starter")
+	}
+	if model.verifyIndex != 0 {
+		t.Fatalf("expected no verification when the harness fails, got %d", model.verifyIndex)
 	}
 }
 

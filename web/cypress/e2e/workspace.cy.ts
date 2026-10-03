@@ -140,18 +140,18 @@ describe('problem workspace layout', () => {
     expectNoDocumentScroll()
   })
 
-  it('scrolls the problem pane without moving the page', () => {
-    cy.get('[data-testid="problem-pane"]').then(($pane) => {
+  it('scrolls the README pane without moving the page', () => {
+    cy.get('[data-testid="readme-pane"]').then(($pane) => {
       const pane = $pane[0]
       expect(
         pane.scrollHeight,
-        'the long spec should overflow its pane',
+        'the long spec should overflow its pane (no statement in this fixture, so the README is the opening tab)',
       ).to.be.greaterThan(pane.clientHeight)
 
       pane.scrollTop = 400
     })
 
-    cy.get('[data-testid="problem-pane"]')
+    cy.get('[data-testid="readme-pane"]')
       .invoke('prop', 'scrollTop')
       .should('be.greaterThan', 0)
     cy.document().its('documentElement.scrollTop').should('eq', 0)

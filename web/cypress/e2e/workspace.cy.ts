@@ -133,7 +133,7 @@ describe('problem workspace layout', () => {
       .should('be.greaterThan', 150)
 
     cy.contains('button', 'Files').click()
-    cy.contains('button', 'tests/test_inventory.py').should('be.visible')
+    cy.contains('button', 'test_inventory.py').should('be.visible')
 
     cy.get('[data-testid="editor-pane"]')
       .invoke('outerHeight')

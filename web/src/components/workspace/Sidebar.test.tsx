@@ -36,6 +36,7 @@ function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props = {
     view: 'problem' as const,
     onViewChange: vi.fn(),
+    problemContent: '# Fix the cart\n\nThe total is wrong.',
     specContent: '# Shopping cart\n\nImplement the total.',
     files,
     activeFile: 'src/cart.py',
@@ -52,6 +53,7 @@ describe('Sidebar', () => {
   it('renders a tab for each view', () => {
     renderSidebar()
     expect(screen.getByRole('tab', { name: 'Problem' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'README' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument()
   })
@@ -74,11 +76,38 @@ describe('Sidebar', () => {
     )
   })
 
-  it('renders the spec markdown in the problem view', () => {
+  it('renders the problem statement in the problem view, not the README', () => {
     renderSidebar()
+    expect(
+      screen.getByRole('heading', { name: 'Fix the cart' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Shopping cart' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('renders the spec markdown in the README view', () => {
+    renderSidebar({ view: 'readme' })
     expect(
       screen.getByRole('heading', { name: 'Shopping cart' }),
     ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Fix the cart' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('hides the Problem tab for problems that have no statement', () => {
+    renderSidebar({ view: 'readme', problemContent: '' })
+    expect(
+      screen.queryByRole('tab', { name: 'Problem' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'README' })).toBeInTheDocument()
+  })
+
+  it('reports the README tab when it is picked', () => {
+    const { props } = renderSidebar()
+    fireEvent.click(screen.getByRole('tab', { name: 'README' }))
+    expect(props.onViewChange).toHaveBeenCalledWith('readme')
   })
 
   it('renders the file explorer in the explorer view, hiding the spec file', () => {

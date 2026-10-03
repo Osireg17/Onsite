@@ -239,6 +239,48 @@ describe('problem workspace layout', () => {
     ).toBeInTheDocument()
   })
 
+  it('opens on the Problem tab when the problem has a statement', async () => {
+    mockUseProblem.mockReturnValue({
+      data: {
+        id: PROBLEM_ID,
+        files: [
+          ...files,
+          {
+            path: 'PROBLEM.md',
+            content: 'Fix `Inventory.reserve`.',
+            role: 'problem',
+          },
+        ],
+      },
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+    await renderRoute(`/problems/${PROBLEM_ID}`)
+
+    expect(screen.getByRole('tab', { name: 'Problem' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByText('Inventory.reserve')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'README' }))
+    expect(screen.getByText('Reserve every SKU.')).toBeInTheDocument()
+  })
+
+  it('opens on the README for problems that predate statements', async () => {
+    await renderRoute(`/problems/${PROBLEM_ID}`)
+
+    expect(
+      screen.queryByRole('tab', { name: 'Problem' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'README' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByText('Reserve every SKU.')).toBeInTheDocument()
+  })
+
   it('does not fetch the attempt history until the tab is opened', async () => {
     await renderRoute(`/problems/${PROBLEM_ID}`)
 

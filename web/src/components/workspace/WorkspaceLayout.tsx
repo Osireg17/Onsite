@@ -14,6 +14,7 @@ import { ResultsDrawer } from './ResultsDrawer'
 
 interface WorkspaceLayoutProps {
   files: ProblemFile[]
+  problemContent: string
   specContent: string
   activeFile: string
   fileContents: Record<string, string>
@@ -33,6 +34,7 @@ interface WorkspaceLayoutProps {
 
 export function WorkspaceLayout({
   files,
+  problemContent,
   specContent,
   activeFile,
   fileContents,
@@ -82,6 +84,7 @@ export function WorkspaceLayout({
         <Sidebar
           view={sidebarView}
           onViewChange={onSidebarViewChange}
+          problemContent={problemContent}
           specContent={specContent}
           files={files}
           activeFile={activeFile}

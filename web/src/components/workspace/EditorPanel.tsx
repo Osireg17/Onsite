@@ -117,17 +117,17 @@ export function EditorPanel({
         <SettingsPopover settings={settings} onChange={onSettingsChange} />
 
         {/* Run Tests iterates (ephemeral); Submit finalizes (persists + can
-            mark the problem completed). Submit is the primary action, so Run
-            reads as the quieter, secondary one. */}
+            mark the problem completed). Each has its own saturated colour so
+            both read as actions rather than chrome. */}
         <button
           type="button"
           disabled={isBusy}
           onClick={onRun}
           className={cn(
-            'ml-2 shrink-0 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors',
+            'ml-2 shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors',
             isBusy
-              ? 'cursor-not-allowed border-border bg-muted text-muted-foreground'
-              : 'border-border bg-background text-foreground hover:bg-muted',
+              ? 'cursor-not-allowed bg-run/50 text-run-foreground/80'
+              : 'bg-run text-run-foreground hover:bg-run/90',
           )}
         >
           {isRunning ? 'Running…' : 'Run Tests'}
@@ -138,10 +138,10 @@ export function EditorPanel({
           disabled={isBusy}
           onClick={onSubmit}
           className={cn(
-            'mx-2 shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+            'mx-2 shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors',
             isBusy
-              ? 'cursor-not-allowed bg-primary/50 text-primary-foreground'
-              : 'bg-primary text-primary-foreground hover:bg-primary/90',
+              ? 'cursor-not-allowed bg-submit/50 text-submit-foreground/80'
+              : 'bg-submit text-submit-foreground hover:bg-submit/90',
           )}
         >
           {isSubmitting ? 'Submitting…' : 'Submit'}

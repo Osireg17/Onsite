@@ -124,6 +124,11 @@ describe('Sidebar', () => {
     const { props } = renderSidebar({ view: 'explorer' })
     fireEvent.click(screen.getByText('cart.py'))
     expect(props.onFileSelect).toHaveBeenCalledWith('src/cart.py')
+    // basenames collide across folders, so the full path stays reachable
+    expect(screen.getByText('cart.py').closest('button')).toHaveAttribute(
+      'title',
+      'src/cart.py',
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'src' }))
     expect(screen.queryByText('cart.py')).not.toBeInTheDocument()

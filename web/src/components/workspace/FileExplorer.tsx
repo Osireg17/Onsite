@@ -119,6 +119,7 @@ function FolderContents({
           <button
             type="button"
             onClick={() => onFileSelect(file.path)}
+            title={file.path}
             style={{ paddingLeft: `${depth * 16 + 12}px` }}
             className={cn(
               'flex w-full items-center gap-2.5 py-2 pr-3 text-left transition-colors',

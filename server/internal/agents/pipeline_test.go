@@ -87,6 +87,7 @@ func TestGeneratePipeline_SucceedsFirstTry(t *testing.T) {
 	model := &fakeModel{
 		responses:          []string{pipelineReferenceJSON},
 		transformResponses: []string{pipelineTransformJSON},
+		problemResponses:   []string{validProblemJSON},
 		testSuiteResponses: []string{pipelineTestSuiteJSON},
 	}
 
@@ -102,8 +103,8 @@ func TestGeneratePipeline_SucceedsFirstTry(t *testing.T) {
 	if title != "Add Two Numbers" {
 		t.Fatalf("expected the reference stage's title to be returned, got %q", title)
 	}
-	if len(files) != 4 {
-		t.Fatalf("expected 4 files (source + spec + starter + test), got %d", len(files))
+	if len(files) != 5 {
+		t.Fatalf("expected 5 files (source + spec + starter + test + problem), got %d", len(files))
 	}
 
 	roleCounts := make(map[problems.FileRole]int)
@@ -115,6 +116,7 @@ func TestGeneratePipeline_SucceedsFirstTry(t *testing.T) {
 		problems.RoleSpec:    1,
 		problems.RoleStarter: 1,
 		problems.RoleTest:    1,
+		problems.RoleProblem: 1,
 	} {
 		if roleCounts[role] != want {
 			t.Errorf("expected %d file(s) with role %q, got %d", want, role, roleCounts[role])
@@ -156,6 +158,7 @@ func TestGeneratePipeline_PropagatesTestSuiteError(t *testing.T) {
 	model := &fakeModel{
 		responses:          []string{pipelineReferenceJSON},
 		transformResponses: []string{pipelineTransformJSON},
+		problemResponses:   []string{validProblemJSON},
 		testSuiteResponses: []string{`{"files":[]}`},
 	}
 
@@ -179,6 +182,7 @@ func TestGeneratePipeline_PropagatesAlignmentError(t *testing.T) {
 	model := &fakeModel{
 		responses:          []string{pipelineReferenceJSON},
 		transformResponses: []string{misalignedTransformJSON},
+		problemResponses:   []string{validProblemJSON},
 		testSuiteResponses: []string{pipelineTestSuiteJSON},
 	}
 
@@ -191,6 +195,22 @@ func TestGeneratePipeline_PropagatesAlignmentError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "not present in the test suite's method_tests mapping") {
 		t.Fatalf("expected an alignment error, got %q", err.Error())
+	}
+}
+
+func TestGeneratePipeline_PropagatesProblemStatementError(t *testing.T) {
+	model := &fakeModel{
+		responses:          []string{pipelineReferenceJSON},
+		transformResponses: []string{pipelineTransformJSON},
+		problemResponses:   []string{`{"statement":""}`},
+	}
+
+	_, _, _, err := GeneratePipeline(context.Background(), model, newFakePipelineJudge0(t), testSeed)
+	if err == nil {
+		t.Fatal("expected an error when the problem statement stage fails")
+	}
+	if !strings.Contains(err.Error(), "problem statement") {
+		t.Fatalf("expected the error to name the problem statement stage, got %v", err)
 	}
 }
 
@@ -243,13 +263,15 @@ func TestMergeFiles(t *testing.T) {
 		Path: "test_main.py", Content: "assert True\n", Role: problems.RoleTest,
 	})
 
-	merged, err := mergeFiles(referenceFiles, transformFiles, testSuiteFiles)
+	problemFile := problems.ProblemFile{Path: ProblemStatementPath, Content: "Fix add.", Role: problems.RoleProblem}
+
+	merged, err := mergeFiles(referenceFiles, transformFiles, testSuiteFiles, problemFile)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	if len(merged) != 4 {
-		t.Fatalf("expected 4 files (2 reference + 1 starter + 1 test), got %d", len(merged))
+	if len(merged) != 5 {
+		t.Fatalf("expected 5 files (2 reference + 1 starter + 1 test + 1 problem), got %d", len(merged))
 	}
 
 	roleCounts := make(map[problems.FileRole]int)
@@ -261,6 +283,7 @@ func TestMergeFiles(t *testing.T) {
 		problems.RoleSpec:    1,
 		problems.RoleStarter: 1,
 		problems.RoleTest:    1,
+		problems.RoleProblem: 1,
 	} {
 		if roleCounts[role] != want {
 			t.Errorf("expected %d file(s) with role %q (no duplication from either branch echoing the reference files back), got %d", want, role, roleCounts[role])
@@ -273,13 +296,15 @@ func TestMergeFiles_HandlesBranchesWithNoNewFiles(t *testing.T) {
 		{Path: "main.py", Content: "pass", Role: problems.RoleSource},
 	}
 
-	merged, err := mergeFiles(referenceFiles, referenceFiles, referenceFiles)
+	problemFile := problems.ProblemFile{Path: ProblemStatementPath, Content: "Fix add.", Role: problems.RoleProblem}
+
+	merged, err := mergeFiles(referenceFiles, referenceFiles, referenceFiles, problemFile)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	if len(merged) != 1 {
-		t.Fatalf("expected a merge with no new files from either branch to return just the reference files, got %d", len(merged))
+	if len(merged) != 2 {
+		t.Fatalf("expected a merge with no new branch files to return the reference files plus the problem statement, got %d", len(merged))
 	}
 }
 
@@ -291,7 +316,9 @@ func TestMergeFiles_RejectsUnsafePath(t *testing.T) {
 		Path: "../../etc/passwd", Content: "malicious", Role: problems.RoleTest,
 	})
 
-	_, err := mergeFiles(referenceFiles, referenceFiles, testSuiteFiles)
+	problemFile := problems.ProblemFile{Path: ProblemStatementPath, Content: "Fix add.", Role: problems.RoleProblem}
+
+	_, err := mergeFiles(referenceFiles, referenceFiles, testSuiteFiles, problemFile)
 	if err == nil {
 		t.Fatal("expected an error for a path escaping its base directory, got nil")
 	}

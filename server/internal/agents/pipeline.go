@@ -18,7 +18,9 @@ const llmStageTimeout = 5 * time.Minute
 
 // GeneratePipeline runs the full content-generation pipeline for one sampled
 // seed: a reference implementation, followed by transform generation, then
-// test-suite generation seeded with the transform's changed-method names
+// the candidate-facing problem statement (written from the starter code, so
+// it can describe what the transform actually broke), then test-suite
+// generation seeded with the transform's changed-method names
 // (never its code or the nature of the change, so the test suite stays
 // blind to the defect itself), followed by the QA harness gate.
 //
@@ -27,8 +29,8 @@ const llmStageTimeout = 5 * time.Minute
 //     are persisted anywhere; everything else is in memory only.
 //
 // Signals:
-//   - Any error from GenerateReference, GenerateTransform, GenerateTestSuite,
-//     or qa.RunHarness (Judge0/infra failures, not gate failures) is wrapped
+//   - Any error from GenerateReference, GenerateTransform,
+//     GenerateProblemStatement, GenerateTestSuite, or qa.RunHarness (Judge0/infra failures, not gate failures) is wrapped
 //     with which stage failed and returned.
 //   - Transform's self-reported changed method(s) not matching a key in
 //     test-suite's method_tests mapping → error, before the harness ever
@@ -63,6 +65,16 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
+	var problemFile problems.ProblemFile
+	err = runLLMStage(ctx, "problem statement generation", llmStageTimeout, func(stageCtx context.Context) error {
+		var generateErr error
+		problemFile, generateErr = GenerateProblemStatement(stageCtx, model, cloneFiles(transformResult.Files), seed.TaskTypes, transformResult.ChangedMethods, nil)
+		return generateErr
+	})
+	if err != nil {
+		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
+	}
+
 	err = runLLMStage(ctx, "test suite generation", llmStageTimeout, func(stageCtx context.Context) error {
 		var generateErr error
 		testSuiteResult, generateErr = GenerateTestSuite(stageCtx, model, cloneFiles(referenceFiles), transformResult.ChangedMethods)
@@ -76,7 +88,7 @@ func GeneratePipeline(ctx context.Context, model provider.LanguageModel, judge0C
 		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
 
-	mergedFiles, err := mergeFiles(referenceFiles, transformResult.Files, testSuiteResult.Files)
+	mergedFiles, err := mergeFiles(referenceFiles, transformResult.Files, testSuiteResult.Files, problemFile)
 	if err != nil {
 		return nil, "", qa.Result{}, fmt.Errorf("agents: %w", err)
 	}
@@ -127,7 +139,8 @@ func validateMethodAlignment(changedMethods []string, methodTests map[string][]s
 }
 
 // mergeFiles combines the reference implementation's own files with the new
-// files each downstream branch produced. transformFiles and testSuiteFiles
+// files each downstream branch produced, plus the problem statement.
+// transformFiles and testSuiteFiles
 // are each a full copy of referenceFiles with that branch's new files
 // appended (see GenerateTransform/GenerateTestSuite) — only the new,
 // branch-specific files are pulled out here, so the reference/spec files
@@ -140,7 +153,7 @@ func validateMethodAlignment(changedMethods []string, methodTests map[string][]s
 //
 // Signals:
 //   - Any file's Path is empty, absolute, or escapes its base via ".." → error.
-func mergeFiles(referenceFiles, transformFiles, testSuiteFiles []problems.ProblemFile) ([]problems.ProblemFile, error) {
+func mergeFiles(referenceFiles, transformFiles, testSuiteFiles []problems.ProblemFile, problemFile problems.ProblemFile) ([]problems.ProblemFile, error) {
 	merged := cloneFiles(referenceFiles)
 	for _, f := range transformFiles {
 		if f.Role == problems.RoleStarter {
@@ -152,6 +165,7 @@ func mergeFiles(referenceFiles, transformFiles, testSuiteFiles []problems.Proble
 			merged = append(merged, f)
 		}
 	}
+	merged = append(merged, problemFile)
 
 	for _, f := range merged {
 		if !problems.ValidPath(f.Path) {

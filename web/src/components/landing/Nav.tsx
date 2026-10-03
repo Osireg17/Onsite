@@ -2,6 +2,7 @@ import { Braces, Moon, Sun } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { Show, UserButton } from '@clerk/react'
 import { Button } from '@/components/ui/button'
+import { ReportBugDialog } from '@/components/ReportBugDialog'
 import { useTheme } from '@/hooks/useTheme'
 
 export function Nav() {
@@ -48,6 +49,7 @@ export function Nav() {
             </Link>
           </Show>
           <Show when="signed-in">
+            <ReportBugDialog />
             <Link
               to="/problems"
               className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:block"

@@ -69,6 +69,13 @@ describe('Nav', () => {
       ).toBeInTheDocument()
     })
 
+    it('hides the report-a-bug button', async () => {
+      await renderWithRouter(<Nav />)
+      expect(
+        screen.queryByRole('button', { name: 'Report a bug' }),
+      ).not.toBeInTheDocument()
+    })
+
     it('renders the Start practicing CTA', async () => {
       await renderWithRouter(<Nav />)
       expect(
@@ -87,6 +94,14 @@ describe('Nav', () => {
       expect(
         screen.queryByRole('button', { name: 'Start practicing' }),
       ).not.toBeInTheDocument()
+    })
+
+    it('offers the report-a-bug button only when signed in', async () => {
+      mockSignedIn.current = true
+      await renderWithRouter(<Nav />)
+      expect(
+        screen.getByRole('button', { name: 'Report a bug' }),
+      ).toBeInTheDocument()
     })
 
     it('routes the user button and renders a link to problems', async () => {
